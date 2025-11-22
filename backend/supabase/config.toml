@@ -7,7 +7,7 @@ project_id = "agentpress"
 [api]
 enabled = true
 # Port to use for the API URL.
-port = 54321
+port = 9321
 # Schemas to expose in your API. Tables, views and stored procedures in this schema will get API
 # endpoints. `public` and `graphql_public` schemas are included by default.
 schemas = ["public", "graphql_public", "basejump"]
@@ -23,9 +23,9 @@ enabled = false
 
 [db]
 # Port to use for the local database URL.
-port = 54322
+port = 9322
 # Port used by db diff command to initialize the shadow database.
-shadow_port = 54320
+shadow_port = 9320
 # The database major version to use. This has to be the same as your remote database's. Run `SHOW
 # server_version;` on the remote database to check.
 major_version = 15
@@ -33,7 +33,7 @@ major_version = 15
 [db.pooler]
 enabled = false
 # Port to use for the local connection pooler.
-port = 54329
+port = 9329
 # Specifies when a server connection can be reused by other clients.
 # Configure one of the supported pooler modes: `transaction`, `session`.
 pool_mode = "transaction"
@@ -75,7 +75,7 @@ enabled = true
 [studio]
 enabled = true
 # Port to use for Supabase Studio.
-port = 54323
+port = 9323
 # External URL of the API server that frontend connects to.
 api_url = "http://127.0.0.1"
 # OpenAI API Key to use for Supabase AI in the Supabase Studio.
@@ -86,10 +86,10 @@ openai_api_key = "env(OPENAI_API_KEY)"
 [inbucket]
 enabled = true
 # Port to use for the email testing server web interface.
-port = 54324
+port = 9324
 # Uncomment to expose additional ports for testing user applications that send emails.
-# smtp_port = 54325
-# pop3_port = 54326
+# smtp_port = 9325
+# pop3_port = 9326
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
@@ -161,7 +161,7 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = true
+enable_confirmations = false
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
@@ -188,13 +188,13 @@ otp_expiry = 3600
 
 [auth.sms]
 # Allow/disallow new user signups via SMS to your project.
-enable_signup = false
+# enable_signup = false
 # If enabled, users need to confirm their phone number before signing in.
-enable_confirmations = false
+# enable_confirmations = false
 # Template for sending OTP to users
-template = "Your code is {{ .Code }}"
+# template = "Your code is {{ .Code }}"
 # Controls the minimum amount of time that must pass before sending another sms otp.
-max_frequency = "5s"
+# max_frequency = "5s"
 
 # Use pre-defined map of phone number to OTP for testing.
 # [auth.sms.test_otp]
@@ -297,7 +297,7 @@ deno_version = 1
 
 [analytics]
 enabled = true
-port = 54327
+port = 9327
 # Configure one of the supported backends: `postgres`, `bigquery`.
 backend = "postgres"
 
