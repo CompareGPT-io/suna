@@ -80,7 +80,8 @@ class Configuration:
     
     # Environment mode
     ENV_MODE: Optional[EnvMode] = EnvMode.LOCAL
-    
+    HOST: Optional[str] = "0.0.0.0"
+    PORT: Optional[int] = 9106
     GUEST_MODE_ADMIN_USER_ID: Optional[str] = None
 
 

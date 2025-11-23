@@ -336,11 +336,11 @@ if __name__ == "__main__":
     workers = 1 if is_dev_env else 4
     reload = is_dev_env
     
-    logger.debug(f"Starting server on 0.0.0.0:9106 with {workers} workers (reload={reload})")
+    logger.debug(f"Starting server on {config.HOST}:{config.PORT} with {workers} workers (reload={reload})")
     uvicorn.run(
         "api:app", 
-        host="0.0.0.0", 
-        port=9106,
+        host=config.HOST, 
+        port=int(config.PORT),
         workers=workers,
         loop="asyncio"
     )

@@ -6,7 +6,7 @@ module.exports = {
       name: 'suna-fe', // 给你的 Python 应用起个名字
       cwd: 'frontend', // 🗂️ 设置工作目录为 qa 文件夹的路径。请根据你的实际目录结构调整路径，确保 PM2 能在此目录下启动你的应用。
       script: 'npm',
-      args: 'run start -- -H 0.0.0.0 -p 9105',
+      args: 'run start',
       exec_mode: 'fork', // 对于 Python 应用，通常使用 fork 模式
       instances: 1, // 实例数量。如果你的应用是无状态的，并且希望利用多核CPU，可以尝试设置为 'max' 并使用 cluster 模式，但 Python 对多线程的支持有限，通常建议先使用 1 个实例。
       autorestart: true, // 🔄 应用崩溃时自动重启
@@ -39,7 +39,7 @@ module.exports = {
 
     {
       namespace: 'suna',
-      name: 'suna-agent', // 给你的 Python 应用起个名字
+      name: 'suna-worker', // 给你的 Python 应用起个名字
       cwd: 'backend', // 🗂️   设置工作目录为 qa 文件夹的路径。请根据你的实际目录结构调整路径，确保 PM2 能在此目录下启动你的应用。
       script: 'uv',
       args: 'run dramatiq --processes 1 --threads 2 run_agent_background',
