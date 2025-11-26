@@ -32,6 +32,8 @@ const PUBLIC_ROUTES = [
   '/support', // Support page should be public
   '/suna', // Suna rebrand page should be public for SEO
   '/model-pricing', // Model pricing page should be public
+  '/auth/sso', // SSO callback route should be public
+  '/auth/sso-error', // SSO error page should be public
   // Add locale routes for marketing pages
   ...locales.flatMap(locale => MARKETING_ROUTES.map(route => `/${locale}${route === '/' ? '' : route}`)),
 ];

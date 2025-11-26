@@ -213,6 +213,9 @@ api_router.include_router(google_slides_router)
 from core.google.google_docs_api import router as google_docs_router
 api_router.include_router(google_docs_router)
 
+from core.sso.api import router as sso_router
+api_router.include_router(sso_router, prefix="/sso")
+
 @api_router.get("/presentation-templates/{template_name}/image.png", summary="Get Presentation Template Image", tags=["presentations"])
 async def get_presentation_template_image(template_name: str):
     """Serve presentation template preview images"""

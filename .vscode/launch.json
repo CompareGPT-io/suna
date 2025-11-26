@@ -13,7 +13,7 @@
             "sourceMaps": true
         },
         {
-            "name": "suna-fe",
+            "name": "fe",
             "type": "node",
             "request": "launch",
             "skipFiles": ["<node_internals>/**"],
@@ -29,7 +29,7 @@
         // FastAPI API Server
         // -----------------------
         {
-            "name": "suna-api",
+            "name": "api",
             "type": "debugpy",
             "request": "launch",
             "module": "api",
@@ -42,7 +42,7 @@
         // Dramatiq Worker
         // -----------------------
         {
-            "name": "suna-worker",
+            "name": "worker",
             "type": "debugpy",
             "request": "launch",
             "module": "dramatiq",

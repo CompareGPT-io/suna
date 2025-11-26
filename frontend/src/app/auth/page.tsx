@@ -52,7 +52,10 @@ function LoginContent() {
   const { wasLastMethod: wasEmailLastMethod, markAsUsed: markEmailAsUsed } = useAuthMethodTracking('email');
 
   useEffect(() => {
-    if (!isLoading && user) {
+    if (isLoading || !user) {
+      // 用户未登录时，重定向到SSO错误页面
+      router.push('/auth/sso-error');
+    } else {
       router.push(returnUrl || '/dashboard');
     }
   }, [user, isLoading, router, returnUrl]);
