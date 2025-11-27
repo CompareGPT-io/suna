@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node server.js dev",
+    "dev": "node server.js dev --port 9105",
     "build": "next build",
-    "start": "node server.js start",
+    "start": "node server.js start --port 9105",
     "lint": "next lint",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

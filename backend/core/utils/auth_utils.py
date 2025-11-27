@@ -436,136 +436,83 @@ async def get_authorized_user_for_agent(
 
 
 async def get_user_api_keys(request: Request = None, user_id: str = None) -> dict:
-    """
-    Extract and validate user authentication, then retrieve their stored API keys.
-
-    This function supports multiple authentication methods:
-    - API key authentication (x-api-key header)
-    - JWT token authentication (Authorization header)
-    - Direct user_id parameter (for internal use)
-
-    It then retrieves the user's stored external API keys (like OpenAI, Anthropic, etc.)
-    from the credentials service.
-
-    Args:
-        request: FastAPI request object (optional if user_id is provided)
-        user_id: Direct user ID (optional if request is provided)
-
-    Returns:
-        dict: {
-            "user_id": str,
-            "api_keys": {
-                "openai": {"api_key": "...", "api_base": "..."},
-                "anthropic": {"api_key": "..."},
-                ...
-            }
-        }
-
-    Raises:
-        HTTPException: If authentication fails or no valid API keys found
-    """
+    
     try:
-        # Get user_id either from parameter or from authentication
-        if user_id is None:
-            if request is None:
-                raise HTTPException(status_code=400, detail="Either request or user_id must be provided")
-            # First, authenticate the user using existing logic
-            user_id = await verify_and_get_user_id_from_jwt(request)
+        x_api_key = request.headers.get('x-api-key')
 
-        # Initialize database connection
-        from core.services.supabase import DBConnection
-        db = DBConnection()
-        await db.initialize()
+        if x_api_key:
+            try:
+                if ':' not in x_api_key:
+                    raise HTTPException(
+                        status_code=401,
+                        detail="Invalid API key format. Expected format: pk_xxx:sk_xxx",
+                        headers={"WWW-Authenticate": "Bearer"}
+                    )
+                
+                public_key, secret_key = x_api_key.split(':', 1)
+                
+                from core.services.api_keys import APIKeyService
+                db = DBConnection()
+                await db.initialize()
+                api_key_service = APIKeyService(db)
+                
+                validation_result = await api_key_service.validate_api_key(public_key, secret_key)
+                
+                if validation_result.is_valid:
+                    user_id = await _get_user_id_from_account_cached(str(validation_result.account_id))
+                    
+                    if user_id:
+                        sentry.sentry.set_user({ "id": user_id })
+                        structlog.contextvars.bind_contextvars(
+                            user_id=user_id,
+                            auth_method="api_key",
+                            api_key_id=str(validation_result.key_id),
+                            public_key=public_key
+                        )
+                        return user_id
+                    else:
+                        raise HTTPException(
+                            status_code=401,
+                            detail="API key account not found",
+                            headers={"WWW-Authenticate": "Bearer"}
+                        )
+                else:
+                    raise HTTPException(
+                        status_code=401,
+                        detail=f"Invalid API key: {validation_result.error_message}",
+                        headers={"WWW-Authenticate": "Bearer"}
+                    )
+            except HTTPException:
+                raise
+            except Exception as e:
+                structlog.get_logger().error(f"Error validating API key: {e}")
+                raise HTTPException(
+                    status_code=401,
+                    detail="API key validation failed",
+                    headers={"WWW-Authenticate": "Bearer"}
+                )
 
-        # Get user's stored credentials
-        from core.credentials.credential_service import get_credential_service
-        credential_service = get_credential_service(db)
+        auth_header = request.headers.get('Authorization')
+        
+        if not auth_header or not auth_header.startswith('Bearer '):
+            raise HTTPException(
+                status_code=401,
+                detail="No valid authentication credentials found",
+                headers={"WWW-Authenticate": "Bearer"}
+            )
+        
+        token = auth_header.split(' ')[1]        
+ 
+        payload = _decode_jwt_safely(token)
+        user_id = payload.get('sub')
+        api_key = payload.get('user_metadata', {}).get('api_key')
+        
 
-        try:
-            credentials = await credential_service.get_user_credentials(user_id)
-        except Exception as e:
-            logger.warning(f"Failed to get user credentials for user {user_id}: {e}")
-            credentials = []
-
-        # Parse and organize API keys by provider
-        api_keys = {}
-
-        for cred in credentials:
-            if not cred.is_active:
-                continue
-
-            mcp_name = cred.mcp_qualified_name.lower()
-
-            # Map common MCP names to provider keys
-            provider_mapping = {
-                'openai': 'openai',
-                'anthropic': 'anthropic',
-                'groq': 'groq',
-                'google': 'gemini',
-                'openrouter': 'openrouter',
-                'xai': 'xai',
-                'mistral': 'mistral',
-                'together': 'together',
-                'replicate': 'replicate',
-                'huggingface': 'huggingface',
-                'azure': 'azure',
-                'vertex': 'vertex'
-            }
-
-            # Check if this credential contains API key info
-            config = cred.config
-            if 'api_key' in config or 'api-key' in config or 'key' in config:
-                provider_key = None
-
-                # Try to match by MCP qualified name
-                for mcp_pattern, provider in provider_mapping.items():
-                    if mcp_pattern in mcp_name:
-                        provider_key = provider
-                        break
-
-                # If no match found, try to infer from display name
-                if not provider_key:
-                    display_name_lower = cred.display_name.lower()
-                    for mcp_pattern, provider in provider_mapping.items():
-                        if mcp_pattern in display_name_lower:
-                            provider_key = provider
-                            break
-
-                # Default to the MCP qualified name if no mapping found
-                if not provider_key:
-                    provider_key = mcp_name.replace('/', '_').replace('-', '_')
-
-                # Extract API key and related config
-                provider_config = {}
-
-                # Common API key field names
-                key_fields = ['api_key', 'api-key', 'key', 'token', 'access_token']
-                for field in key_fields:
-                    if field in config:
-                        provider_config['api_key'] = config[field]
-                        break
-
-                # Extract API base if available
-                base_fields = ['api_base', 'api-base', 'base_url', 'endpoint']
-                for field in base_fields:
-                    if field in config:
-                        provider_config['api_base'] = config[field]
-                        break
-
-                # Add other relevant config
-                for key, value in config.items():
-                    if key not in key_fields + base_fields and not key.startswith('_'):
-                        provider_config[key] = value
-
-                if provider_config:
-                    api_keys[provider_key] = provider_config
-
-        logger.debug(f"Retrieved {len(api_keys)} API key providers for user {user_id}")
-
-        return {
-            "user_id": user_id,
-            "api_keys": api_keys
-        }
+        if api_key:
+            return {
+                "user_id": user_id,
+                "api_key": api_key
+            }        
 
     except HTTPException:
         raise

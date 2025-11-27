@@ -316,43 +316,15 @@ async def make_llm_api_call(
             # Get user's API keys using user_id directly
             user_data = await get_user_api_keys(user_id=user_id)
 
-            if user_data.get("api_keys"):
-                user_api_keys = user_data["api_keys"]
-
-                # Determine which provider to use (auto-detect from model name)
-                provider = None
-                model_lower = model_name.lower()
-
-                # Auto-detect provider from model name
-                if 'gpt' in model_lower or 'openai' in model_lower:
-                    provider = 'openai'
-                elif 'claude' in model_lower or 'anthropic' in model_lower:
-                    provider = 'anthropic'
-                elif 'gemini' in model_lower or 'google' in model_lower:
-                    provider = 'gemini'
-                elif 'groq' in model_lower:
-                    provider = 'groq'
-                elif 'openrouter' in model_lower:
-                    provider = 'openrouter'
-                else:
-                    # Try to find any available provider
-                    if user_api_keys:
-                        provider = next(iter(user_api_keys.keys()))
-
-                # Get API key for the provider
-                if provider and provider in user_api_keys:
-                    provider_config = user_api_keys[provider]
-                    # user_api_key = provider_config.get('api_key')
-                    # user_api_base = provider_config.get('api_base')
-                    user_api_key="cgpt_fI7uOPx7zHCzpqOznpGJONl0OWaabe3B"                    
-                    user_api_base="https://test.comparegpt.io/api"
-                    # user_api_key="cgpt_J2BIQbpYm1zt5Po1Z1AjUn9WAL1Moy6R"
-                    # user_api_base="http://34.58.43.123:9123/api"
-                    if user_api_key:
-                        api_key = user_api_key
-                        if user_api_base and not api_base:
-                            api_base = user_api_base
-                        logger.debug(f"Using stored API key for provider: {provider}")
+            if user_data.get("api_key"):
+                api_key = user_data.get("api_key")
+                # 从.env文件中读取API_BASE配置
+                api_base = getattr(config, 'API_BASE', None) if config else None
+                # user_api_key="cgpt_fI7uOPx7zHCzpqOznpGJONl0OWaabe3B"
+                # user_api_base="https://test.comparegpt.io/api"
+                # user_api_key="cgpt_J2BIQbpYm1zt5Po1Z1AjUn9WAL1Moy6R"
+                # user_api_base="http://34.58.43.123:9123/api"             
+                    
 
         except Exception as e:
             logger.warning(f"Failed to get user API keys for user {user_id}: {e}. Falling back to environment variables.")
