@@ -7,8 +7,8 @@ from core.utils.config import config, EnvMode
 SHOULD_USE_ANTHROPIC = config.ENV_MODE == EnvMode.LOCAL and bool(config.ANTHROPIC_API_KEY)
 
 if SHOULD_USE_ANTHROPIC:
-    FREE_MODEL_ID = "claude-haiku-4-5"
-    PREMIUM_MODEL_ID = "claude-haiku-4-5"
+    FREE_MODEL_ID = "anthropic/claude-haiku-4-5"
+    PREMIUM_MODEL_ID = "anthropic/claude-haiku-4-5"
 else:  
     FREE_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
     PREMIUM_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
