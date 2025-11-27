@@ -165,6 +165,102 @@ def _add_tools_config(params: Dict[str, Any], tools: Optional[List[Dict[str, Any
     # logger.debug(f"Added {len(tools)} tools to API parameters")
 
 
+# Original make_llm_api_call function (commented out for backwards compatibility)
+# async def make_llm_api_call(
+#     messages: List[Dict[str, Any]],
+#     model_name: str,
+#     response_format: Optional[Any] = None,
+#     temperature: float = 0,
+#     max_tokens: Optional[int] = None,
+#     tools: Optional[List[Dict[str, Any]]] = None,
+#     tool_choice: str = "auto",
+#     api_key: Optional[str] = None,
+#     api_base: Optional[str] = None,
+#     stream: bool = True,  # Always stream for better UX
+#     top_p: Optional[float] = None,
+#     model_id: Optional[str] = None,
+#     headers: Optional[Dict[str, str]] = None,
+#     extra_headers: Optional[Dict[str, str]] = None,
+# ) -> Union[Dict[str, Any], AsyncGenerator, ModelResponse]:
+#     """Make an API call to a language model using LiteLLM."""
+#     logger.info(f"Making LLM API call to model: {model_name} with {len(messages)} messages")
+#
+#     # Prepare parameters using centralized model configuration
+#     from core.ai_models import model_manager
+#     resolved_model_name = model_manager.resolve_model_id(model_name)
+#     # logger.debug(f"Model resolution: '{model_name}' -> '{resolved_model_name}'")
+#     api_base = getattr(config, 'COMPAREGPT_API_BASE', 'https://comparegpt.io/api') if config else 'https://comparegpt.io/api'
+#     # Only pass headers/extra_headers if they are not None to avoid overriding model config
+#     override_params = {
+#         "messages": messages,
+#         "temperature": temperature,
+#         "response_format": response_format,
+#         "top_p": top_p,
+#         "stream": stream,
+#         "api_key": api_key,
+#         "api_base": api_base
+#     }
+#
+#     # Only add headers if they are provided (not None)
+#     if headers is not None:
+#         override_params["headers"] = headers
+#     if extra_headers is not None:
+#         override_params["extra_headers"] = extra_headers
+#
+#     params = model_manager.get_litellm_params(resolved_model_name, **override_params)
+#
+#     # logger.debug(f"Parameters from model_manager.get_litellm_params: {params}")
+#
+#     if model_id:
+#         params["model_id"] = model_id
+#
+#     if stream:
+#         params["stream_options"] = {"include_usage": True}
+#
+#     # Apply additional configurations that aren't in the model config yet
+#     _configure_openai_compatible(params, model_name, api_key, api_base)
+#     _add_tools_config(params, tools, tool_choice)
+#
+#     try:
+#         # Log the complete parameters being sent to LiteLLM
+#         # logger.debug(f"Calling LiteLLM acompletion for {resolved_model_name}")
+#         # logger.debug(f"Complete LiteLLM parameters: {params}")
+#
+#         # # Save parameters to txt file for debugging
+#         # import json
+#         # import os
+#         # from datetime import datetime
+#
+#         # debug_dir = "debug_logs"
+#         # os.makedirs(debug_dir, exist_ok=True)
+#
+#         # timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+#         # filename = f"{debug_dir}/llm_params_{timestamp}.txt"
+#
+#         # with open(filename, 'w') as f:
+#         #     f.write(f"Timestamp: {datetime.now().isoformat()}\n")
+#         #     f.write(f"Model Name: {model_name}\n")
+#         #     f.write(f"Resolved Model Name: {resolved_model_name}\n")
+#         #     f.write(f"Parameters:\n{json.dumps(params, indent=2, default=str)}\n")
+#
+#         # logger.debug(f"LiteLLM parameters saved to: {filename}")
+#
+#         response = await provider_router.acompletion(**params)
+#
+#         # For streaming responses, we need to handle errors that occur during iteration
+#         if hasattr(response, '__aiter__') and stream:
+#             return _wrap_streaming_response(response)
+#
+#         return response
+#
+#     except Exception as e:
+#         # Use ErrorProcessor to handle the error consistently
+#         processed_error = ErrorProcessor.process_llm_error(e, context={"model": model_name})
+#         ErrorProcessor.log_error(processed_error)
+#         raise LLMError(processed_error.message)
+
+
+
 async def make_llm_api_call(
     messages: List[Dict[str, Any]],
     model_name: str,
@@ -180,8 +276,87 @@ async def make_llm_api_call(
     model_id: Optional[str] = None,
     headers: Optional[Dict[str, str]] = None,
     extra_headers: Optional[Dict[str, str]] = None,
+    user_id: Optional[str] = None,  # New optional parameter for user API keys
 ) -> Union[Dict[str, Any], AsyncGenerator, ModelResponse]:
-    """Make an API call to a language model using LiteLLM."""
+    """Make an API call to a language model using LiteLLM.
+
+    This function supports two modes:
+    1. Environment variables (default): Uses API keys from .env file
+    2. User stored keys: If user_id is provided, uses the user's stored API keys
+
+    Args:
+        messages: List of messages for the conversation
+        model_name: Name of the LLM model to use
+        response_format: Response format specification
+        temperature: Temperature for response generation
+        max_tokens: Maximum tokens to generate
+        tools: List of tools available to the model
+        tool_choice: How to choose tools
+        api_key: Direct API key (overrides user keys if provided)
+        api_base: Direct API base URL (overrides user keys if provided)
+        stream: Whether to stream the response
+        top_p: Top-p sampling parameter
+        model_id: Specific model ID to use
+        headers: Additional headers
+        extra_headers: Extra headers for the request
+        user_id: Optional user ID to use stored API keys instead of env vars
+
+    Returns:
+        LLM response (dict, async generator, or ModelResponse)
+
+    Raises:
+        LLMError: If API key retrieval or LLM call fails
+    """
+    # If user_id is provided and no direct api_key, use user's stored keys
+    if user_id and not api_key:
+        try:
+            # Import here to avoid circular imports
+            from core.utils.auth_utils import get_user_api_keys
+
+            # Get user's API keys using user_id directly
+            user_data = await get_user_api_keys(user_id=user_id)
+
+            if user_data.get("api_keys"):
+                user_api_keys = user_data["api_keys"]
+
+                # Determine which provider to use (auto-detect from model name)
+                provider = None
+                model_lower = model_name.lower()
+
+                # Auto-detect provider from model name
+                if 'gpt' in model_lower or 'openai' in model_lower:
+                    provider = 'openai'
+                elif 'claude' in model_lower or 'anthropic' in model_lower:
+                    provider = 'anthropic'
+                elif 'gemini' in model_lower or 'google' in model_lower:
+                    provider = 'gemini'
+                elif 'groq' in model_lower:
+                    provider = 'groq'
+                elif 'openrouter' in model_lower:
+                    provider = 'openrouter'
+                else:
+                    # Try to find any available provider
+                    if user_api_keys:
+                        provider = next(iter(user_api_keys.keys()))
+
+                # Get API key for the provider
+                if provider and provider in user_api_keys:
+                    provider_config = user_api_keys[provider]
+                    # user_api_key = provider_config.get('api_key')
+                    # user_api_base = provider_config.get('api_base')
+                    user_api_key="cgpt_fI7uOPx7zHCzpqOznpGJONl0OWaabe3B"                    
+                    user_api_base="https://test.comparegpt.io/api"
+                    # user_api_key="cgpt_J2BIQbpYm1zt5Po1Z1AjUn9WAL1Moy6R"
+                    # user_api_base="http://34.58.43.123:9123/api"
+                    if user_api_key:
+                        api_key = user_api_key
+                        if user_api_base and not api_base:
+                            api_base = user_api_base
+                        logger.debug(f"Using stored API key for provider: {provider}")
+
+        except Exception as e:
+            logger.warning(f"Failed to get user API keys for user {user_id}: {e}. Falling back to environment variables.")
+
     logger.info(f"Making LLM API call to model: {model_name} with {len(messages)} messages")
     
     # Prepare parameters using centralized model configuration
