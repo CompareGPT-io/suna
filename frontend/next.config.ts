@@ -4,6 +4,7 @@ const nextConfig = (): NextConfig => ({
   output: (process.env.NEXT_OUTPUT as 'standalone') || undefined,
   
   reactStrictMode: false,
+  allowedDevOrigins: ['*'],
 
   async rewrites() {
     return [

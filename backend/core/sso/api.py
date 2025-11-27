@@ -92,7 +92,7 @@ async def find_or_create_user(user_info: dict, supabase_client: AsyncClient) -> 
         - both email + phone
         - email/phone 至少一个
     """
-    comparegpt_user_id = user_info.get("user_id")
+    comparegpt_user_id = user_info.get("sub")
     email = user_info.get("email")
     phone = user_info.get("phone")
     api_key = user_info.get("api_key")
@@ -177,7 +177,7 @@ async def find_or_create_user(user_info: dict, supabase_client: AsyncClient) -> 
                 }).execute()
 
         # =========================
-        # 4) 直接生成 token（不用 email）
+        # 4) 直接生成 token
         # =========================
         access_token, refresh_token = await generate_magic_link(admin_client=admin_client, supabase_client=supabase_client, email=email)
 
