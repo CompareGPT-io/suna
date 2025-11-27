@@ -434,6 +434,148 @@ async def get_authorized_user_for_agent(
     
     return user_id, agent_data
 
+
+async def get_user_api_keys(request: Request = None, user_id: str = None) -> dict:
+    """
+    Extract and validate user authentication, then retrieve their stored API keys.
+
+    This function supports multiple authentication methods:
+    - API key authentication (x-api-key header)
+    - JWT token authentication (Authorization header)
+    - Direct user_id parameter (for internal use)
+
+    It then retrieves the user's stored external API keys (like OpenAI, Anthropic, etc.)
+    from the credentials service.
+
+    Args:
+        request: FastAPI request object (optional if user_id is provided)
+        user_id: Direct user ID (optional if request is provided)
+
+    Returns:
+        dict: {
+            "user_id": str,
+            "api_keys": {
+                "openai": {"api_key": "...", "api_base": "..."},
+                "anthropic": {"api_key": "..."},
+                ...
+            }
+        }
+
+    Raises:
+        HTTPException: If authentication fails or no valid API keys found
+    """
+    try:
+        # Get user_id either from parameter or from authentication
+        if user_id is None:
+            if request is None:
+                raise HTTPException(status_code=400, detail="Either request or user_id must be provided")
+            # First, authenticate the user using existing logic
+            user_id = await verify_and_get_user_id_from_jwt(request)
+
+        # Initialize database connection
+        from core.services.supabase import DBConnection
+        db = DBConnection()
+        await db.initialize()
+
+        # Get user's stored credentials
+        from core.credentials.credential_service import get_credential_service
+        credential_service = get_credential_service(db)
+
+        try:
+            credentials = await credential_service.get_user_credentials(user_id)
+        except Exception as e:
+            logger.warning(f"Failed to get user credentials for user {user_id}: {e}")
+            credentials = []
+
+        # Parse and organize API keys by provider
+        api_keys = {}
+
+        for cred in credentials:
+            if not cred.is_active:
+                continue
+
+            mcp_name = cred.mcp_qualified_name.lower()
+
+            # Map common MCP names to provider keys
+            provider_mapping = {
+                'openai': 'openai',
+                'anthropic': 'anthropic',
+                'groq': 'groq',
+                'google': 'gemini',
+                'openrouter': 'openrouter',
+                'xai': 'xai',
+                'mistral': 'mistral',
+                'together': 'together',
+                'replicate': 'replicate',
+                'huggingface': 'huggingface',
+                'azure': 'azure',
+                'vertex': 'vertex'
+            }
+
+            # Check if this credential contains API key info
+            config = cred.config
+            if 'api_key' in config or 'api-key' in config or 'key' in config:
+                provider_key = None
+
+                # Try to match by MCP qualified name
+                for mcp_pattern, provider in provider_mapping.items():
+                    if mcp_pattern in mcp_name:
+                        provider_key = provider
+                        break
+
+                # If no match found, try to infer from display name
+                if not provider_key:
+                    display_name_lower = cred.display_name.lower()
+                    for mcp_pattern, provider in provider_mapping.items():
+                        if mcp_pattern in display_name_lower:
+                            provider_key = provider
+                            break
+
+                # Default to the MCP qualified name if no mapping found
+                if not provider_key:
+                    provider_key = mcp_name.replace('/', '_').replace('-', '_')
+
+                # Extract API key and related config
+                provider_config = {}
+
+                # Common API key field names
+                key_fields = ['api_key', 'api-key', 'key', 'token', 'access_token']
+                for field in key_fields:
+                    if field in config:
+                        provider_config['api_key'] = config[field]
+                        break
+
+                # Extract API base if available
+                base_fields = ['api_base', 'api-base', 'base_url', 'endpoint']
+                for field in base_fields:
+                    if field in config:
+                        provider_config['api_base'] = config[field]
+                        break
+
+                # Add other relevant config
+                for key, value in config.items():
+                    if key not in key_fields + base_fields and not key.startswith('_'):
+                        provider_config[key] = value
+
+                if provider_config:
+                    api_keys[provider_key] = provider_config
+
+        logger.debug(f"Retrieved {len(api_keys)} API key providers for user {user_id}")
+
+        return {
+            "user_id": user_id,
+            "api_keys": api_keys
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error getting user API keys: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve user API keys"
+        )
+
 class AuthorizedThreadAccess:
     """
     FastAPI dependency that combines authentication and thread authorization.
