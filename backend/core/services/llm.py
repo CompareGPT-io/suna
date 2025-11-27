@@ -14,7 +14,7 @@ from litellm.files.main import ModelResponse
 from core.utils.logger import logger
 from core.utils.config import config
 from core.agentpress.error_processor import ErrorProcessor
-
+from fastapi import HTTPException
 # Configure LiteLLM
 # os.environ['LITELLM_LOG'] = 'DEBUG'
 # litellm.set_verbose = True  # Enable verbose logging
@@ -260,6 +260,74 @@ def _add_tools_config(params: Dict[str, Any], tools: Optional[List[Dict[str, Any
 #         raise LLMError(processed_error.message)
 
 
+async def get_user_api_keys(user_id: str = None) -> dict:
+    """
+    通过 user_id 从数据库中获取用户的 API key
+
+    Args:
+        user_id: 用户ID
+
+    Returns:
+        包含 user_id 和 api_key 的字典
+
+    Raises:
+        HTTPException: 当 user_id 为空或查询失败时
+    """
+    try:
+        if not user_id:
+            raise HTTPException(
+                status_code=400,
+                detail="user_id is required"
+            )
+
+        # 从数据库查询用户的 api_key
+        from core.services.supabase import DBConnection
+        from core.utils.db_helpers import get_db_client
+
+        # 使用 admin 客户端查询用户信息
+        admin_client = await get_db_client()
+
+        try:
+            # 查询用户
+            user_response = await admin_client.auth.admin.get_user_by_id(user_id)
+            user = user_response.user
+
+            if not user:
+                raise HTTPException(
+                    status_code=404,
+                    detail="User not found"
+                )
+
+            # 从 user_metadata 中获取 api_key
+            api_key = user.user_metadata.get("api_key") if user.user_metadata else None
+
+            if not api_key:
+                raise HTTPException(
+                    status_code=404,
+                    detail="API key not found for user"
+                )
+
+            return {
+                "user_id": user_id,
+                "api_key": api_key
+            }
+
+        except Exception as db_error:
+            logger.error(f"Database error getting user API key: {db_error}")
+            raise HTTPException(
+                status_code=500,
+                detail="Failed to retrieve API key from database"
+            )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error getting user API keys: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve user API keys"
+        )
+
 
 async def make_llm_api_call(
     messages: List[Dict[str, Any]],
@@ -310,9 +378,7 @@ async def make_llm_api_call(
     # If user_id is provided and no direct api_key, use user's stored keys
     if user_id and not api_key:
         try:
-            # Import here to avoid circular imports
-            from core.utils.auth_utils import get_user_api_keys
-
+          
             # Get user's API keys using user_id directly
             user_data = await get_user_api_keys(user_id=user_id)
 
