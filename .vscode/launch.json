@@ -18,10 +18,7 @@
             "request": "launch",
             "skipFiles": ["<node_internals>/**"],
             "runtimeExecutable": "npm",
-            "runtimeArgs": [
-              "run",
-              "dev"  // 启动 `npm run dev` 任务
-            ],
+            "runtimeArgs": ["run","dev"],
             "console": "integratedTerminal",  // 在集成终端中运行
             "cwd":"${workspaceFolder}/frontend"
         },
