@@ -12,6 +12,8 @@ from core.utils.logger import logger, structlog
 from core.billing.billing_integration import billing_integration
 from core.utils.config import config, EnvMode
 from core.services import redis
+from core.services.redis import lrange, set, create_pubsub, REDIS_KEY_TTL
+import redis.exceptions
 from core.sandbox.sandbox import create_sandbox, delete_sandbox, get_or_start_sandbox
 from core.utils.sandbox_utils import generate_unique_filename, get_uploads_directory
 from run_agent_background import run_agent_background
@@ -288,7 +290,7 @@ async def _trigger_agent_background(agent_run_id: str, thread_id: str, project_i
         agent_config: Agent configuration dict
     """
     request_id = structlog.contextvars.get_contextvars().get('request_id')
-
+    user_id = structlog.contextvars.get_contextvars().get('user_id')
     run_agent_background.send(
         agent_run_id=agent_run_id,
         thread_id=thread_id,
@@ -559,6 +561,7 @@ async def unified_agent_start(
                 project_id=project_id,
                 account_id=thread_account_id,
                 thread_metadata=thread_metadata,
+                user_id=user_id,
             )
             
             # Load agent configuration
@@ -718,6 +721,7 @@ async def unified_agent_start(
                 thread_id=thread_data["thread_id"],
                 project_id=project_id,
                 account_id=account_id,
+                user_id=user_id,
             )
             
             if agent_config:
@@ -1000,7 +1004,19 @@ async def stream_agent_run(
     guest_session: Optional[str] = None,
     request: Request = None
 ):
+    query_params = dict(request.query_params)
+    logger.debug(f"📋 Query params keys: {list(query_params.keys())}")
+    logger.debug(f"📋 Raw token in query_params: {query_params.get('token', 'NOT_FOUND')[:50] + '...' if query_params.get('token') else 'NOT_FOUND'}")
+
+    if token is None:
+        token = query_params.get('token')
+        logger.debug(f"🔄 Extracted token from query params: {token[:50] + '...' if token else 'None'}")
+    if guest_session is None:
+        guest_session = query_params.get('guest_session')
+        logger.debug(f"🔄 Extracted guest_session from query params: {guest_session[:8] + '...' if guest_session else 'None'}")
+
     logger.debug(f"🔐 Stream auth check - agent_run: {agent_run_id}, has_token: {bool(token)}, has_guest_session: {bool(guest_session)}, guest_session_id: {guest_session[:8] + '...' if guest_session else None}")
+    logger.debug(f"🔑 Token value: {token[:50] + '...' if token else 'None'}")
     client = await utils.db.client
 
     user_id = await get_user_id_from_stream_auth(request, token, guest_session) # practically instant
@@ -1025,7 +1041,7 @@ async def stream_agent_run(
 
         try:
             # 1. Fetch and yield initial responses from Redis list
-            initial_responses_json = await redis.lrange(response_list_key, 0, -1)
+            initial_responses_json = await lrange(response_list_key, 0, -1)
             initial_responses = []
             if initial_responses_json:
                 initial_responses = [json.loads(r) for r in initial_responses_json]
@@ -1048,7 +1064,7 @@ async def stream_agent_run(
             )
 
             # 3. Use a single Pub/Sub connection subscribed to both channels
-            pubsub = await redis.create_pubsub()
+            pubsub = await create_pubsub()
             await pubsub.subscribe(response_channel, control_channel)
             logger.debug(f"Subscribed to channels: {response_channel}, {control_channel}")
 
@@ -1080,9 +1096,34 @@ async def stream_agent_run(
                         except StopAsyncIteration:
                             logger.warning(f"Listener stopped for {agent_run_id}.")
                             await message_queue.put({"type": "error", "data": "Listener stopped unexpectedly"})
+                        #     return
+                        # except redis.exceptions.ConnectionError as e:
+                        #     logger.warning(f"Redis connection lost for {agent_run_id}, attempting to reconnect: {e}")
+                        #     # Try to reconnect and resubscribe
+                        #     try:
+                        #         # Small delay to avoid rapid reconnection attempts
+                        #         await asyncio.sleep(1.0)
+
+                        #         # Close the old pubsub connection
+                        #         if 'pubsub' in locals() and pubsub:
+                        #             await pubsub.close()
+
+                        #         # Create new pubsub connection
+                        #         pubsub = await create_pubsub()
+                        #         await pubsub.subscribe(response_channel, control_channel)
+                        #         logger.info(f"Reconnected and resubscribed to channels for {agent_run_id}")
+
+                        #         # Reset the listener with the new connection
+                        #         listener = pubsub.listen()
+                        #         task = asyncio.create_task(listener.__anext__())
+                        #         continue  # Continue the loop with the new connection
+
+                        #     except Exception as reconnect_error:
+                        #         logger.error(f"Failed to reconnect Redis for {agent_run_id}: {reconnect_error}")
+                        #         await message_queue.put({"type": "error", "data": "Redis reconnection failed"})
                             return
                         except Exception as e:
-                            logger.error(f"Error in listener for {agent_run_id}: {e}")
+                            logger.error(f"Error in listener for {agent_run_id}: {str(e)}")
                             await message_queue.put({"type": "error", "data": "Listener failed"})
                             return
                         finally:
@@ -1101,7 +1142,7 @@ async def stream_agent_run(
                     if queue_item["type"] == "new_response":
                         # Fetch new responses from Redis list starting after the last processed index
                         new_start_index = last_processed_index + 1
-                        new_responses_json = await redis.lrange(response_list_key, new_start_index, -1)
+                        new_responses_json = await lrange(response_list_key, new_start_index, -1)
 
                         if new_responses_json:
                             new_responses = [json.loads(r) for r in new_responses_json]
@@ -1134,16 +1175,16 @@ async def stream_agent_run(
                      terminate_stream = True
                      break
                 except Exception as loop_err:
-                    logger.error(f"Error in stream generator main loop for {agent_run_id}: {loop_err}", exc_info=True)
+                    logger.error(f"Error in stream generator main loop for {agent_run_id}: {str(loop_err)}")
                     terminate_stream = True
-                    yield f"data: {json.dumps({'type': 'status', 'status': 'error', 'message': f'Stream failed: {loop_err}'})}\n\n"
+                    yield f"data: {json.dumps({'type': 'status', 'status': 'error', 'message': f'Stream failed: {str(loop_err)}'})}\n\n"
                     break
 
         except Exception as e:
-            logger.error(f"Error setting up stream for agent run {agent_run_id}: {e}", exc_info=True)
+            logger.error(f"Error setting up stream for agent run {agent_run_id}: {str(e)}")
             # Only yield error if initial yield didn't happen
             if not initial_yield_complete:
-                 yield f"data: {json.dumps({'type': 'status', 'status': 'error', 'message': f'Failed to start stream: {e}'})}\n\n"
+                 yield f"data: {json.dumps({'type': 'status', 'status': 'error', 'message': f'Failed to start stream: {str(e)}'})}\n\n"
         finally:
             terminate_stream = True
             # Graceful shutdown order: unsubscribe → close → cancel

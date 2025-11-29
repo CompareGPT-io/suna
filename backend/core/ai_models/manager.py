@@ -12,12 +12,13 @@ class ModelManager:
         return self.registry.get(model_id)
     
     def resolve_model_id(self, model_id: str) -> str:
-        # logger.debug(f"resolve_model_id called with: '{model_id}' (type: {type(model_id)})")
+        logger.debug(f"resolve_model_id called with: '{model_id}' (type: {type(model_id)})")
         
         resolved = self.registry.resolve_model_id(model_id)
+        logger.debug(f"Successfully resolved to: '{resolved}'")  
         if resolved:
             return resolved
-            
+        logger.warning(f"Failed to resolve model ID '{model_id}', using as-is")      
         return model_id
     
     def validate_model(self, model_id: str) -> Tuple[bool, str]:

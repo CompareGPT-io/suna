@@ -68,7 +68,7 @@ async def run_agent_background(
     thread_id: str,
     instance_id: str,
     project_id: str,
-    model_name: str = "openai/gpt-5-mini",
+    model_name: str = "gpt-5-mini",
     agent_config: Optional[dict] = None,
     request_id: Optional[str] = None
 ):
@@ -139,8 +139,8 @@ async def run_agent_background(
     
     from core.ai_models import model_manager
 
-    effective_model = model_manager.resolve_model_id(model_name)
-    
+    # effective_model = model_manager.resolve_model_id(model_name)
+    effective_model = model_name
     logger.info(f"🚀 Using model: {effective_model}")
     
     client = await db.client

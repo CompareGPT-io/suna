@@ -258,6 +258,21 @@ class ThreadManager:
         """Run a conversation thread with LLM integration and tool execution."""
         logger.debug(f"🚀 Starting thread execution for {thread_id} with model {llm_model}")
 
+        # Set user_id context variable for LLM API calls
+        try:
+            client = await self.db.client
+            thread_row = await client.table('threads').select('account_id').eq('thread_id', thread_id).limit(1).execute()
+            user_id = thread_row.data[0]['account_id'] if thread_row.data and len(thread_row.data) > 0 else None
+
+            if user_id:
+                import structlog
+                structlog.contextvars.bind_contextvars(user_id=user_id)
+                logger.debug(f"Set user_id context variable: {user_id}")
+            else:
+                logger.warning(f"No account_id found for thread {thread_id}, user_id context not set")
+        except Exception as e:
+            logger.error(f"Failed to set user_id context for thread {thread_id}: {e}")
+
         # Ensure we have a valid ProcessorConfig object
         if processor_config is None:
             config = ProcessorConfig()
@@ -501,17 +516,21 @@ class ThreadManager:
             # Apply caching
             if ENABLE_PROMPT_CACHING and len(messages) > 2:
                 # Skip caching for first message (minimal context)
+                logger.debug(f"Applying caching for model {llm_model} with {len(messages)} messages")
                 prepared_messages = await apply_anthropic_caching_strategy(
-                    system_prompt, 
-                    messages, 
+                    system_prompt,
+                    messages,
                     llm_model,
                     thread_id=thread_id,
                     force_recalc=force_rebuild
                 )
                 prepared_messages = validate_cache_blocks(prepared_messages, llm_model)
+                logger.debug(f"Caching applied, prepared {len(prepared_messages)} messages")
             else:
                 if ENABLE_PROMPT_CACHING and len(messages) <= 2:
                     logger.debug(f"First message: Skipping caching and validation ({len(messages)} messages)")
+                else:
+                    logger.debug(f"Caching disabled or insufficient messages: ENABLE_PROMPT_CACHING={ENABLE_PROMPT_CACHING}, messages={len(messages)}")
                 prepared_messages = [system_prompt] + messages
 
             # Get tool schemas for LLM API call (after compression)

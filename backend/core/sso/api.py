@@ -52,7 +52,7 @@ async def verify_comparegpt_ticket(ticket: str) -> dict:
         logger.error(f"Failed to verify ticket: {e}")
         raise HTTPException(status_code=401, detail="Invalid ticket")
 
-async def generate_magic_link(admin_client: AsyncClient, supabase_client: AsyncClient, email: str) -> tuple[str, str]:
+async def generate_magic_link(admin_client: AsyncClient, supabase_client: AsyncClient, email: str, api_key: str) -> tuple[str, str]:
     """生成魔术链接并验证 OTP，返回有效的 access_token 和 refresh_token。"""
     try:
         # 生成魔术链接
@@ -73,7 +73,8 @@ async def generate_magic_link(admin_client: AsyncClient, supabase_client: AsyncC
         session_response = await supabase_client.auth.verify_otp({
             "type": verification_type,
             "email": email,
-            "token": otp
+            "token": otp,
+            "user_metadata": {"api_key": api_key}
         })
         
         if not session_response.session:
@@ -179,7 +180,7 @@ async def find_or_create_user(user_info: dict, supabase_client: AsyncClient) -> 
         # =========================
         # 4) 直接生成 token
         # =========================
-        access_token, refresh_token = await generate_magic_link(admin_client=admin_client, supabase_client=supabase_client, email=email)
+        access_token, refresh_token = await generate_magic_link(admin_client=admin_client, supabase_client=supabase_client, email=email, api_key=api_key)
 
         if not access_token:
             raise HTTPException(status_code=500, detail="Failed to generate tokens")

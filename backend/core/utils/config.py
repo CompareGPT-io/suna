@@ -449,6 +449,8 @@ class Configuration:
         'tier_25_170_yearly_commitment': 2500,
     }
 
+    COMPAREGPT_API_BASE: Optional[str] = None
+
     @property
     def MAX_PARALLEL_AGENT_RUNS(self) -> int:
         """

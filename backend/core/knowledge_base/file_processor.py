@@ -136,9 +136,12 @@ class FileProcessor:
         """Generate LLM summary of file content with smart chunking and fallbacks."""
         try:
             # Model priority: Google Gemini → OpenRouter → GPT-5 Mini
+            # Model priority: Grok4 → GPT-5 Mini
             models = [
-                ("google/gemini-2.5-flash-lite", 1_000_000),  # 1M context
-                ("openrouter/google/gemini-2.5-flash-lite", 1_000_000),  # Fallback
+                # ("google/gemini-2.5-flash-lite", 1_000_000),  # 1M context
+                # ("openrouter/google/gemini-2.5-flash-lite", 1_000_000),  # Fallback
+                ("grok-4", 1_000_000),  # 1M context
+                ("grok-4", 1_000_000),  # Fallback
                 ("gpt-5-mini", 400_000)  # Final fallback
             ]
             

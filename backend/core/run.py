@@ -33,7 +33,7 @@ from core.tools.company_search_tool import CompanySearchTool
 from core.tools.paper_search_tool import PaperSearchTool
 from core.ai_models.manager import model_manager
 from core.tools.vapi_voice_tool import VapiVoiceTool
-
+import structlog
 load_dotenv()
 
 @dataclass
@@ -349,7 +349,7 @@ class PromptManager:
                                   tool_registry=None,
                                   xml_tool_calling: bool = True,
                                   user_id: Optional[str] = None) -> dict:
-        
+       
         default_system_content = get_system_prompt()
         
         # if "anthropic" not in model_name.lower():
@@ -676,14 +676,15 @@ class AgentRunner:
         await self.setup()
         await self.setup_tools()
         mcp_wrapper_instance = await self.setup_mcp_tools()
-        
+        context_vars = structlog.contextvars.get_contextvars()      
+        user_id = context_vars.get('user_id')
         system_message = await PromptManager.build_system_prompt(
             self.config.model_name, self.config.agent_config, 
             self.config.thread_id, 
             mcp_wrapper_instance, self.client,
             tool_registry=self.thread_manager.tool_registry,
             xml_tool_calling=True,
-            user_id=self.account_id
+            user_id=user_id
         )
         logger.info(f"📝 System message built once: {len(str(system_message.get('content', '')))} chars")
         logger.debug(f"model_name received: {self.config.model_name}")
@@ -875,7 +876,7 @@ async def run_agent(
     thread_manager: Optional[ThreadManager] = None,
     native_max_auto_continues: int = 25,
     max_iterations: int = 100,
-    model_name: str = "openai/gpt-5-mini",
+    model_name: str = "gpt-5-mini",
     agent_config: Optional[dict] = None,    
     trace: Optional[StatefulTraceClient] = None,
     cancellation_event: Optional[asyncio.Event] = None

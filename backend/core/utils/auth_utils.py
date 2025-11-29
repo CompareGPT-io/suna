@@ -32,7 +32,7 @@ async def verify_admin_api_key(x_admin_api_key: Optional[str] = Header(None)):
 
 def _decode_jwt_safely(token: str) -> dict:
     return jwt.decode(
-        token, 
+        token,
         options={
             "verify_signature": False,
             "verify_exp": True,
@@ -206,6 +206,7 @@ async def get_user_id_from_stream_auth(
     guest_session: Optional[str] = None
 ) -> str:
     logger.debug(f"🔐 get_user_id_from_stream_auth called - has_token: {bool(token)}, has_guest_session: {bool(guest_session)}")
+    logger.debug(f"🔑 Token parameter received: {token[:50] + '...' if token else 'None'}")
     
     try:
         try:
@@ -221,6 +222,7 @@ async def get_user_id_from_stream_auth(
             try:
                 payload = _decode_jwt_safely(token)
                 user_id = payload.get('sub')
+                logger.debug(f"🔍 Token payload sub: {repr(user_id)} (type: {type(user_id)})")
                 if user_id:
                     sentry.sentry.set_user({ "id": user_id })
                     structlog.contextvars.bind_contextvars(
@@ -229,6 +231,8 @@ async def get_user_id_from_stream_auth(
                     )
                     logger.debug(f"✅ Authenticated via token param: {user_id[:8]}...")
                     return user_id
+                else:
+                    logger.debug("❌ Token param auth failed: no 'sub' claim in payload")
             except Exception as e:
                 logger.debug(f"❌ Token param auth failed: {str(e)}")
                 pass
@@ -434,94 +438,6 @@ async def get_authorized_user_for_agent(
     
     return user_id, agent_data
 
-
-async def get_user_api_keys(request: Request = None, user_id: str = None) -> dict:
-    
-    try:
-        x_api_key = request.headers.get('x-api-key')
-
-        if x_api_key:
-            try:
-                if ':' not in x_api_key:
-                    raise HTTPException(
-                        status_code=401,
-                        detail="Invalid API key format. Expected format: pk_xxx:sk_xxx",
-                        headers={"WWW-Authenticate": "Bearer"}
-                    )
-                
-                public_key, secret_key = x_api_key.split(':', 1)
-                
-                from core.services.api_keys import APIKeyService
-                db = DBConnection()
-                await db.initialize()
-                api_key_service = APIKeyService(db)
-                
-                validation_result = await api_key_service.validate_api_key(public_key, secret_key)
-                
-                if validation_result.is_valid:
-                    user_id = await _get_user_id_from_account_cached(str(validation_result.account_id))
-                    
-                    if user_id:
-                        sentry.sentry.set_user({ "id": user_id })
-                        structlog.contextvars.bind_contextvars(
-                            user_id=user_id,
-                            auth_method="api_key",
-                            api_key_id=str(validation_result.key_id),
-                            public_key=public_key
-                        )
-                        return user_id
-                    else:
-                        raise HTTPException(
-                            status_code=401,
-                            detail="API key account not found",
-                            headers={"WWW-Authenticate": "Bearer"}
-                        )
-                else:
-                    raise HTTPException(
-                        status_code=401,
-                        detail=f"Invalid API key: {validation_result.error_message}",
-                        headers={"WWW-Authenticate": "Bearer"}
-                    )
-            except HTTPException:
-                raise
-            except Exception as e:
-                structlog.get_logger().error(f"Error validating API key: {e}")
-                raise HTTPException(
-                    status_code=401,
-                    detail="API key validation failed",
-                    headers={"WWW-Authenticate": "Bearer"}
-                )
-
-        auth_header = request.headers.get('Authorization')
-        
-        if not auth_header or not auth_header.startswith('Bearer '):
-            raise HTTPException(
-                status_code=401,
-                detail="No valid authentication credentials found",
-                headers={"WWW-Authenticate": "Bearer"}
-            )
-        
-        token = auth_header.split(' ')[1]        
- 
-        payload = _decode_jwt_safely(token)
-        user_id = payload.get('sub')
-        api_key = payload.get('user_metadata', {}).get('api_key')
-        
-
-        if api_key:
-            return {
-                "user_id": user_id,
-                "api_key": api_key
-            }        
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error getting user API keys: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to retrieve user API keys"
-        )
 
 class AuthorizedThreadAccess:
     """

@@ -7,11 +7,14 @@ from core.utils.config import config, EnvMode
 # SHOULD_USE_ANTHROPIC = config.ENV_MODE == EnvMode.LOCAL and bool(config.ANTHROPIC_API_KEY)
 
 # if SHOULD_USE_ANTHROPIC:
-FREE_MODEL_ID = "anthropic/claude-haiku-4-5"
-PREMIUM_MODEL_ID = "anthropic/claude-haiku-4-5"
+# FREE_MODEL_ID = "claude-haiku-4-5"
+# PREMIUM_MODEL_ID = "claude-haiku-4-5"
 # else:  
 #     FREE_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
 #     PREMIUM_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
+
+FREE_MODEL_ID = "grok-4-fast"
+PREMIUM_MODEL_ID = "gpt-5"
 
 is_local = config.ENV_MODE == EnvMode.LOCAL
 is_prod = config.ENV_MODE == EnvMode.PRODUCTION
@@ -25,7 +28,7 @@ class ModelRegistry:
     
     def _initialize_models(self):
         self.register(Model(
-            id="anthropic/claude-haiku-4-5",
+            id="claude-haiku-4-5",
             name="Haiku 4.5",
             provider=ModelProvider.ANTHROPIC,
             aliases=["claude-haiku-4.5", "anthropic/claude-haiku-4.5", "anthropic/claude-haiku-4-5", "Claude Haiku 4.5", "anthropic/claude-haiku-4-5-20251001", "global.anthropic.claude-haiku-4-5-20251001-v1:0", "bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0", "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48", "arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"],
@@ -47,7 +50,7 @@ class ModelRegistry:
         ))
         
         self.register(Model(
-            id="anthropic/claude-sonnet-4-5",
+            id="claude-sonnet-4-5",
             name="Sonnet 4.5",
             provider=ModelProvider.ANTHROPIC,
             aliases=["claude-sonnet-4.5", "anthropic/claude-sonnet-4.5", "anthropic/claude-sonnet-4-5", "anthropic/claude-sonnet-4-5-20250929", "Claude Sonnet 4.5", "claude-sonnet-4-5-20250929", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "arn:aws:bedrock:us-west-2:935064898258:inference-profile/global.anthropic.claude-sonnet-4-5-20250929-v1:0", "bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0", "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/few7z4l830xh", "arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/few7z4l830xh"],
@@ -166,9 +169,69 @@ class ModelRegistry:
         #     enabled=True
         # ))
         
+        # # Grok 4 - No global inference profile available yet
+        # self.register(Model(
+        #     id="grok-4",
+        #     name="Grok 4",
+        #     provider=ModelProvider.XAI,
+        #     aliases=["grok-4", "Grok 4"],
+        #     context_window=2_000_000,
+        #     capabilities=[
+        #         ModelCapability.CHAT,
+        #         ModelCapability.FUNCTION_CALLING,
+        #         ModelCapability.VISION,
+        #         ModelCapability.STRUCTURED_OUTPUT,
+        #     ],
+        #     pricing=ModelPricing(
+        #         input_cost_per_million_tokens=0.20,
+        #         output_cost_per_million_tokens=0.50
+        #     ),
+        #     tier_availability=["paid"],
+        #     priority=100,
+        #     enabled=True
+        # ))
+
+        # self.register(Model(
+        #     id="grok-code-fast",
+        #     name="Grok Code Fast",
+        #     provider=ModelProvider.XAI,
+        #     aliases=["grok-code-fast", "Grok Code Fast"],
+        #     context_window=2_000_000,
+        #     capabilities=[
+        #         ModelCapability.CHAT,
+        #         ModelCapability.FUNCTION_CALLING,
+        #     ],
+        #     pricing=ModelPricing(
+        #         input_cost_per_million_tokens=0.20,
+        #         output_cost_per_million_tokens=0.50
+        #     ),
+        #     tier_availability=["paid"],
+        #     priority=99,
+        #     enabled=True
+        # ))
+
+        self.register(Model(
+            id="grok-4-fast",
+            name="Grok 4 Fast",
+            provider=ModelProvider.XAI,
+            aliases=["grok-4-fast-non-reasoning", "Grok 4 Fast"],
+            context_window=2_000_000,
+            capabilities=[
+                ModelCapability.CHAT,
+                ModelCapability.FUNCTION_CALLING,
+            ],
+            pricing=ModelPricing(
+                input_cost_per_million_tokens=0.20,
+                output_cost_per_million_tokens=0.50
+            ),
+            tier_availability=["paid", "free"],
+            priority=98,
+            enabled=True
+        ))
+        
         # Commented out OpenAI models as requested
         self.register(Model(
-            id="openai/gpt-5",
+            id="gpt-5",
             name="GPT-5",
             provider=ModelProvider.OPENAI,
             aliases=["gpt-5", "GPT-5"],
@@ -189,7 +252,7 @@ class ModelRegistry:
         ))
     
         self.register(Model(
-            id="openai/gpt-5-mini",
+            id="gpt-5-mini",
             name="GPT-5 Mini",
             provider=ModelProvider.OPENAI,
             aliases=["gpt-5-mini", "GPT-5 Mini"],

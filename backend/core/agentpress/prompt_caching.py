@@ -300,7 +300,7 @@ async def apply_anthropic_caching_strategy(
     
     # Return early for non-Anthropic models
     if not is_anthropic_model(model_name):
-        logger.debug(f"Model {model_name} doesn't support Anthropic caching")
+        logger.info(f"❌ Model {model_name} doesn't support Anthropic caching (resolved: {get_resolved_model_id(model_name)})")
         # Filter out system messages to prevent duplication
         filtered_conversation = [msg for msg in conversation_messages if msg.get('role') != 'system']
         if len(filtered_conversation) < len(conversation_messages):
