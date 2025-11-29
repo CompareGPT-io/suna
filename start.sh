@@ -32,7 +32,7 @@ for PROC in "${PROCESS_NAMES[@]}"; do
 done
 
 if [[ ${#FINAL_START_LIST[@]} -eq 0 ]]; then
-    echo "✨ 所有目标进程均已运行，无需启动"
+    echo "✨ 未找到需要启动的进程"
     exit 0
 fi
 

@@ -31,6 +31,11 @@ for PROC in "${PROCESS_NAMES[@]}"; do
     fi
 done
 
+if [[ ${#FINAL_STOP_LIST[@]} -eq 0 ]]; then
+    echo "🟡 未找到需要停止的进程"
+    exit 0
+fi
+
 echo "🛑 停止进程: ${FINAL_STOP_LIST[*]} ..."
 pm2 stop "${FINAL_STOP_LIST[@]}"
 
