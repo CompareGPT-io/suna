@@ -1,14 +1,40 @@
 #!/bin/bash
 
-SPACE_NAME="suna"
-APP_NAME="$1"
+CONFIG_FILE="ecosystem.config.js"
+PROCESS_NAMES=("$@")  # 支持传入多个进程名
 
-if [ -z "$APP_NAME" ]; then
-    echo "未指定应用名，停止整个 SPACE: $SPACE_NAME ..."
+# 从 ecosystem.config.js 获取所有进程名
+ALL_PROCESSES=($(grep -oP "name:\s*['\"]\K[^'\"]+" "$CONFIG_FILE"))
 
-    pm2 delete "$SPACE_NAME"
-else
-    echo "停止应用: $APP_NAME ..."
-    pm2 delete "$APP_NAME"
+if [[ ${#ALL_PROCESSES[@]} -eq 0 ]]; then
+    echo "❌ 在 $CONFIG_FILE 中未找到任何进程"
+    exit 1
 fi
+
+# 如果没有指定进程名，则默认操作所有进程
+if [[ ${#PROCESS_NAMES[@]} -eq 0 ]]; then
+    PROCESS_NAMES=("${ALL_PROCESSES[@]}")
+fi
+
+# 统一处理停止列表，剔除不存在或未运行的进程
+FINAL_STOP_LIST=()
+for PROC in "${PROCESS_NAMES[@]}"; do
+    if [[ " ${ALL_PROCESSES[*]} " != *" $PROC "* ]]; then
+        echo "⚠️ 进程 $PROC 在 $CONFIG_FILE 中未找到，已跳过"
+        continue
+    fi
+    STATUS=$(pm2 jlist 2>/dev/null | jq -r ".[] | select(.name==\"$PROC\") | .pm2_env.status")
+    if [[ "$STATUS" == "online" ]]; then
+        FINAL_STOP_LIST+=("$PROC")
+    else
+        echo "⚠️ 进程 $PROC 未运行，无需停止"
+    fi
+done
+
+# 循环停止进程（inline）
+for PROC in "${FINAL_STOP_LIST[@]}"; do
+    echo "🛑 停止进程: $PROC ..."
+    pm2 delete "$PROC"
+done
+
 
