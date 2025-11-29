@@ -36,11 +36,9 @@ if [[ ${#FINAL_START_LIST[@]} -eq 0 ]]; then
     exit 0
 fi
 
-# 循环启动进程（inline）
-for PROC in "${FINAL_START_LIST[@]}"; do
-    echo "🚀 启动进程: $PROC ..."
-    pm2 start "$CONFIG_FILE" --only "$PROC"
-done
+# 启动进程
+echo "🚀 启动进程: ${FINAL_START_LIST[*]} ..."
+pm2 start "$CONFIG_FILE" --only "${FINAL_START_LIST[*]}"
 
 # 打印启动进程日志
 echo ""

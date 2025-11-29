@@ -31,10 +31,8 @@ for PROC in "${PROCESS_NAMES[@]}"; do
     fi
 done
 
-# 循环停止进程（inline）
-for PROC in "${FINAL_STOP_LIST[@]}"; do
-    echo "🛑 停止进程: $PROC ..."
-    pm2 delete "$PROC"
-done
+echo "🛑 停止进程: ${FINAL_STOP_LIST[*]} ..."
+pm2 stop "${FINAL_STOP_LIST[@]}"
+
 
 
