@@ -10,6 +10,7 @@ __pycache__/
 
 # Distribution / packaging
 .Python
+debug_logs/
 build/
 develop-eggs/
 dist/
