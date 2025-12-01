@@ -98,15 +98,7 @@ def setup_provider_router(openai_compatible_api_key: str = None, openai_compatib
                 "api_key": openai_compatible_api_key or config_openai_key,
                 "api_base": openai_compatible_api_base or config_openai_base,
             },
-        },
-        # {
-        #     "model_name": "gpt-5", # Explicit configuration for gpt-5 through openai-compatible
-        #     "litellm_params": {
-        #         "model": "openai/gpt-5",  # Map to known OpenAI model for cost calculation
-        #         "api_key": openai_compatible_api_key or config_openai_key,
-        #         "api_base": openai_compatible_api_base or config_openai_base,
-        #     },
-        # },
+        },       
         {
             "model_name": "*", # supported LLM provider by LiteLLM
             "litellm_params": {
@@ -306,6 +298,14 @@ async def make_llm_api_call(
     Raises:
         LLMError: If API key retrieval or LLM call fails
     """
+    """Make an API call to a language model using LiteLLM."""
+    logger.info(f"Making LLM API call to model: {model_name} with {len(messages)} messages")
+
+    # Prepare parameters using centralized model configuration
+    from core.ai_models import model_manager
+    resolved_model_name = model_manager.resolve_model_id(model_name)
+    logger.debug(f"Model resolution: '{model_name}' -> '{resolved_model_name}'")
+
     # If user_id is provided and no direct api_key, use user's stored keys
     context_vars = structlog.contextvars.get_contextvars()      
     user_id = context_vars.get('user_id')
@@ -317,8 +317,9 @@ async def make_llm_api_call(
     # api_key="cgpt_fI7uOPx7zHCzpqOznpGJONl0OWaabe3B"
     # api_base="https://test.comparegpt.io/api"
     # user_api_key="cgpt_J2BIQbpYm1zt5Po1Z1AjUn9WAL1Moy6R"
-    # user_api_base="http://34.58.43.123:9123/api"             
-
+    # user_api_base="http://34.58.43.123:9123/api"    
+    #          
+    # Only pass headers/extra_headers if they are not None to avoid overriding model config
     override_params = {
         "messages": messages,
         "temperature": temperature,
@@ -335,9 +336,7 @@ async def make_llm_api_call(
         override_params["headers"] = headers
     if extra_headers is not None:
         override_params["extra_headers"] = extra_headers
-    from core.ai_models import model_manager
-    resolved_model_name = model_manager.resolve_model_id(model_name)
-    logger.debug(f"Model resolution: '{model_name}' -> '{resolved_model_name}'")
+   
     params = model_manager.get_litellm_params(resolved_model_name, **override_params)
     
     logger.debug(f"Parameters from model_manager.get_litellm_params: {params}")

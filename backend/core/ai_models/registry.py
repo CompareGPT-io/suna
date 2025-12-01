@@ -13,7 +13,7 @@ from core.utils.config import config, EnvMode
 #     FREE_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
 #     PREMIUM_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
 
-FREE_MODEL_ID = "grok-4-fast"
+FREE_MODEL_ID = "grok-4-fast-non-reasoning"
 PREMIUM_MODEL_ID = "gpt-5"
 
 is_local = config.ENV_MODE == EnvMode.LOCAL
@@ -27,55 +27,52 @@ class ModelRegistry:
         self._initialize_models()
     
     def _initialize_models(self):
-        self.register(Model(
-            id="claude-haiku-4-5",
-            name="Haiku 4.5",
-            provider=ModelProvider.ANTHROPIC,
-            aliases=["claude-haiku-4.5", "anthropic/claude-haiku-4.5", "anthropic/claude-haiku-4-5", "Claude Haiku 4.5", "anthropic/claude-haiku-4-5-20251001", "global.anthropic.claude-haiku-4-5-20251001-v1:0", "bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0", "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48", "arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"],
-            context_window=200_000,
-            capabilities=[
-                ModelCapability.CHAT,
-                ModelCapability.FUNCTION_CALLING,
-                ModelCapability.VISION,
-            ],
-            pricing=ModelPricing(
-                input_cost_per_million_tokens=1.00 * pricing_multiplier,
-                output_cost_per_million_tokens=5.00 * pricing_multiplier
-            ),
-            tier_availability=["paid"],
-            priority=102,
-            recommended=True,
-            enabled=True,
-            config=ModelConfig()
+        self.register(Model(  
+            id="openai-compatible/claude-haiku-4-5",  
+            name="Haiku 4.5",  
+            provider=ModelProvider.OPENAI_COMPATIBLE,  
+            aliases=["haiku-4.5", "claude-haiku-4.5", "Haiku 4.5"],  
+            context_window=200_000,  
+            capabilities=[  
+                ModelCapability.CHAT,  
+                ModelCapability.FUNCTION_CALLING,  
+                ModelCapability.VISION,  
+            ],  
+            pricing=ModelPricing(  
+                input_cost_per_million_tokens=1.00,  
+                output_cost_per_million_tokens=5.00  
+            ),  
+            tier_availability=["paid"],  
+            priority=95,  
+            enabled=True  
         ))
         
-        self.register(Model(
-            id="claude-sonnet-4-5",
-            name="Sonnet 4.5",
-            provider=ModelProvider.ANTHROPIC,
-            aliases=["claude-sonnet-4.5", "anthropic/claude-sonnet-4.5", "anthropic/claude-sonnet-4-5", "anthropic/claude-sonnet-4-5-20250929", "Claude Sonnet 4.5", "claude-sonnet-4-5-20250929", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "arn:aws:bedrock:us-west-2:935064898258:inference-profile/global.anthropic.claude-sonnet-4-5-20250929-v1:0", "bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0", "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/few7z4l830xh", "arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/few7z4l830xh"],
-            context_window=1_000_000,
-            capabilities=[
-                ModelCapability.CHAT,
-                ModelCapability.FUNCTION_CALLING,
-                ModelCapability.VISION,
-                ModelCapability.THINKING,
-            ],
-            pricing=ModelPricing(
-                input_cost_per_million_tokens=3.00 * pricing_multiplier,
-                output_cost_per_million_tokens=15.00 * pricing_multiplier
-            ),
-            tier_availability=["paid"],
-            priority=101,
-            recommended=True,
-            enabled=True,
-            config=ModelConfig(
-                extra_headers={
-                    "anthropic-beta": "context-1m-2025-08-07" 
-                },
-            )
+        self.register(Model(  
+            id="openai-compatible/claude-sonnet-4-5",  
+            name="Sonnet 4.5",  
+            provider=ModelProvider.OPENAI_COMPATIBLE,  
+            aliases=["sonnet-4.5", "claude-sonnet-4.5", "Sonnet 4.5"],  
+            context_window=1_000_000,  
+            capabilities=[  
+                ModelCapability.CHAT,  
+                ModelCapability.FUNCTION_CALLING,  
+                ModelCapability.VISION,  
+                ModelCapability.THINKING,  
+            ],  
+            pricing=ModelPricing(  
+                input_cost_per_million_tokens=3.00,  
+                output_cost_per_million_tokens=15.00  
+            ),  
+            tier_availability=["paid"],  
+            priority=95,  
+            enabled=True,  
+            config=ModelConfig(  
+                extra_headers={  
+                    "anthropic-beta": "context-1m-2025-08-07"   
+                },  
+            )  
         ))
-        
+                
         # self.register(Model(
         #     id="anthropic/claude-sonnet-4-20250514" if SHOULD_USE_ANTHROPIC else "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/tyj1ks3nj9qf",
         #     name="Sonnet 4",
@@ -129,25 +126,7 @@ class ModelRegistry:
         #     )
         # ))
 
-        # Commented out non-Anthropic models as requested
-        # self.register(Model(
-        #     id="xai/grok-4-fast-non-reasoning",
-        #     name="Grok 4 Fast",
-        #     provider=ModelProvider.XAI,
-        #     aliases=["grok-4-fast-non-reasoning", "Grok 4 Fast"],
-        #     context_window=2_000_000,
-        #     capabilities=[
-        #         ModelCapability.CHAT,
-        #         ModelCapability.FUNCTION_CALLING,
-        #     ],
-        #     pricing=ModelPricing(
-        #         input_cost_per_million_tokens=0.20,
-        #         output_cost_per_million_tokens=0.50
-        #     ),
-        #     tier_availability=["paid"],
-        #     priority=98,
-        #     enabled=True
-        # ))        
+       
         
         # self.register(Model(
         #     id="anthropic/claude-3-5-sonnet-latest",
@@ -170,50 +149,49 @@ class ModelRegistry:
         # ))
         
         # # Grok 4 - No global inference profile available yet
-        # self.register(Model(
-        #     id="grok-4",
-        #     name="Grok 4",
-        #     provider=ModelProvider.XAI,
-        #     aliases=["grok-4", "Grok 4"],
-        #     context_window=2_000_000,
-        #     capabilities=[
-        #         ModelCapability.CHAT,
-        #         ModelCapability.FUNCTION_CALLING,
-        #         ModelCapability.VISION,
-        #         ModelCapability.STRUCTURED_OUTPUT,
-        #     ],
-        #     pricing=ModelPricing(
-        #         input_cost_per_million_tokens=0.20,
-        #         output_cost_per_million_tokens=0.50
-        #     ),
-        #     tier_availability=["paid"],
-        #     priority=100,
-        #     enabled=True
-        # ))
-
-        # self.register(Model(
-        #     id="grok-code-fast",
-        #     name="Grok Code Fast",
-        #     provider=ModelProvider.XAI,
-        #     aliases=["grok-code-fast", "Grok Code Fast"],
-        #     context_window=2_000_000,
-        #     capabilities=[
-        #         ModelCapability.CHAT,
-        #         ModelCapability.FUNCTION_CALLING,
-        #     ],
-        #     pricing=ModelPricing(
-        #         input_cost_per_million_tokens=0.20,
-        #         output_cost_per_million_tokens=0.50
-        #     ),
-        #     tier_availability=["paid"],
-        #     priority=99,
-        #     enabled=True
-        # ))
-
+        self.register(Model(  
+            id="openai-compatible/grok-4",  
+            name="Grok 4",  
+            provider=ModelProvider.OPENAI_COMPATIBLE,  
+            aliases=["grok-4", "Grok 4" ],  
+            context_window=2_000_000,  # 根据实际规格调整  
+            capabilities=[  
+                ModelCapability.CHAT,  
+                ModelCapability.FUNCTION_CALLING,  
+                ModelCapability.VISION,  
+                ModelCapability.STRUCTURED_OUTPUT,  
+            ],  
+            pricing=ModelPricing(  
+                input_cost_per_million_tokens=0.20,  # 根据实际定价调整  
+                output_cost_per_million_tokens=0.50  
+            ),  
+            tier_availability=["paid"],  
+            priority=95 ,  
+            enabled=True  
+        ))
+        self.register(Model(  
+            id="openai-compatible/grok-code-fast",  
+            name="Grok Code Fast",  
+            provider=ModelProvider.OPENAI_COMPATIBLE,  
+            aliases=["grok-code-fast", "Grok Code Fast"],  
+            context_window=2_000_000,  # 根据实际规格调整  
+            capabilities=[  
+                ModelCapability.CHAT,  
+                ModelCapability.FUNCTION_CALLING,  
+                ModelCapability.STRUCTURED_OUTPUT,  
+            ],  
+            pricing=ModelPricing(  
+                input_cost_per_million_tokens=0.20,  # 根据实际定价调整  
+                output_cost_per_million_tokens=0.50  
+            ),  
+            tier_availability=["paid"],  
+            priority=95,  
+            enabled=True  
+        ))
         self.register(Model(
-            id="grok-4-fast",
+            id="openai-compatible/grok-4-fast-non-reasoning",
             name="Grok 4 Fast",
-            provider=ModelProvider.XAI,
+            provider=ModelProvider.OPENAI_COMPATIBLE,
             aliases=["grok-4-fast-non-reasoning", "Grok 4 Fast"],
             context_window=2_000_000,
             capabilities=[
@@ -230,10 +208,31 @@ class ModelRegistry:
         ))
         
         # Commented out OpenAI models as requested
+        self.register(Model(  
+            id="gpt-5.1",  
+            name="GPT-5.1",  
+            provider=ModelProvider.OPENAI_COMPATIBLE,  
+            aliases=["gpt-5.1", "GPT-5.1"],  
+            context_window=400_000,  # 根据实际规格调整  
+            capabilities=[  
+                ModelCapability.CHAT,  
+                ModelCapability.FUNCTION_CALLING,  
+                ModelCapability.VISION,  
+                ModelCapability.STRUCTURED_OUTPUT,  
+            ],  
+            pricing=ModelPricing(  
+                input_cost_per_million_tokens=1.25,  # 根据实际定价调整  
+                output_cost_per_million_tokens=10.00  
+            ),  
+            tier_availability=["paid"],  # 或 ["free", "paid"]  
+            priority=95,  # 优先级  
+            enabled=True  
+        ))
+
         self.register(Model(
             id="gpt-5",
             name="GPT-5",
-            provider=ModelProvider.OPENAI,
+            provider=ModelProvider.OPENAI_COMPATIBLE,
             aliases=["gpt-5", "GPT-5"],
             context_window=400_000,
             capabilities=[
@@ -254,7 +253,7 @@ class ModelRegistry:
         self.register(Model(
             id="gpt-5-mini",
             name="GPT-5 Mini",
-            provider=ModelProvider.OPENAI,
+            provider=ModelProvider.OPENAI_COMPATIBLE,
             aliases=["gpt-5-mini", "GPT-5 Mini"],
             context_window=400_000,
             capabilities=[
