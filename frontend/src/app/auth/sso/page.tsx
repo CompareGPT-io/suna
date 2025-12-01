@@ -5,6 +5,8 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/components/AuthProvider';
 import { backendApi } from '@/lib/api-client';
 import { Loader2 } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { clearUserLocalStorage } from '@/lib/utils/clear-local-storage';
 
 const SSOPage = () => {
   const searchParams = useSearchParams();
@@ -42,6 +44,12 @@ const SSOPage = () => {
         if (!email && !phone) {
           throw new Error('用户信息不完整');
         }
+        // 退出之前的登录状态
+        const supabase = createClient();
+        await supabase.auth.signOut();
+        // Clear local storage after sign out
+        clearUserLocalStorage();
+
 
         const access_token = response.data.access_token;
         const refresh_token = response.data.refresh_token;

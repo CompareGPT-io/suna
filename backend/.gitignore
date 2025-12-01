@@ -176,3 +176,5 @@ state.json
 *.db
 
 .env.scripts
+
+debug_logs
