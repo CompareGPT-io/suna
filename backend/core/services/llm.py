@@ -313,7 +313,7 @@ async def make_llm_api_call(
    
     # logger.debug(f"User {user_id} API key=====================: {api_key}")
     # 从.env文件中读取API_BASE配置
-    api_base = getattr(config, 'COMPAREGPT_API_BASE', None) if config else None
+    # api_base = getattr(config, 'COMPAREGPT_API_BASE', None) if config else None
     # api_key="cgpt_fI7uOPx7zHCzpqOznpGJONl0OWaabe3B"
     # api_base="https://test.comparegpt.io/api"
     # user_api_key="cgpt_J2BIQbpYm1zt5Po1Z1AjUn9WAL1Moy6R"
