@@ -13,7 +13,7 @@ from core.utils.config import config, EnvMode
 #     FREE_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
 #     PREMIUM_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
 
-FREE_MODEL_ID = "grok-4-fast-non-reasoning"
+FREE_MODEL_ID = "grok-4"
 PREMIUM_MODEL_ID = "gpt-5"
 
 is_local = config.ENV_MODE == EnvMode.LOCAL
@@ -150,9 +150,9 @@ class ModelRegistry:
         
         # # Grok 4 - No global inference profile available yet
         self.register(Model(  
-            id="openai-compatible/grok-4",  
+            id="grok-4",  
             name="Grok 4",  
-            provider=ModelProvider.OPENAI_COMPATIBLE,  
+            provider=ModelProvider.XAI,  
             aliases=["grok-4", "Grok 4" ],  
             context_window=2_000_000,  # 根据实际规格调整  
             capabilities=[  
@@ -170,9 +170,9 @@ class ModelRegistry:
             enabled=True  
         ))
         self.register(Model(  
-            id="openai-compatible/grok-code-fast",  
+            id="grok-code-fast",  
             name="Grok Code Fast",  
-            provider=ModelProvider.OPENAI_COMPATIBLE,  
+            provider=ModelProvider.XAI,  
             aliases=["grok-code-fast", "Grok Code Fast"],  
             context_window=2_000_000,  # 根据实际规格调整  
             capabilities=[  
@@ -189,9 +189,9 @@ class ModelRegistry:
             enabled=True  
         ))
         self.register(Model(
-            id="openai-compatible/grok-4-fast-non-reasoning",
+            id="grok-4-fast-non-reasoning",
             name="Grok 4 Fast",
-            provider=ModelProvider.OPENAI_COMPATIBLE,
+            provider=ModelProvider.XAI,
             aliases=["grok-4-fast-non-reasoning", "Grok 4 Fast"],
             context_window=2_000_000,
             capabilities=[
@@ -211,7 +211,7 @@ class ModelRegistry:
         self.register(Model(  
             id="gpt-5.1",  
             name="GPT-5.1",  
-            provider=ModelProvider.OPENAI_COMPATIBLE,  
+            provider=ModelProvider.OPENAI,  
             aliases=["gpt-5.1", "GPT-5.1"],  
             context_window=400_000,  # 根据实际规格调整  
             capabilities=[  
@@ -232,7 +232,7 @@ class ModelRegistry:
         self.register(Model(
             id="gpt-5",
             name="GPT-5",
-            provider=ModelProvider.OPENAI_COMPATIBLE,
+            provider=ModelProvider.OPENAI,
             aliases=["gpt-5", "GPT-5"],
             context_window=400_000,
             capabilities=[
@@ -253,7 +253,7 @@ class ModelRegistry:
         self.register(Model(
             id="gpt-5-mini",
             name="GPT-5 Mini",
-            provider=ModelProvider.OPENAI_COMPATIBLE,
+            provider=ModelProvider.OPENAI,
             aliases=["gpt-5-mini", "GPT-5 Mini"],
             context_window=400_000,
             capabilities=[

@@ -307,11 +307,11 @@ async def make_llm_api_call(
     logger.debug(f"Model resolution: '{model_name}' -> '{resolved_model_name}'")
 
     # If user_id is provided and no direct api_key, use user's stored keys
-    context_vars = structlog.contextvars.get_contextvars()      
-    user_id = context_vars.get('user_id')
-    api_key = await get_user_api_keys(user_id)
+    # context_vars = structlog.contextvars.get_contextvars()      puxiong's code
+    # user_id = context_vars.get('user_id')
+    # api_key = await get_user_api_keys(user_id)
    
-    logger.debug(f"User {user_id} API key=====================: {api_key}")
+    # logger.debug(f"User {user_id} API key=====================: {api_key}")
     # 从.env文件中读取API_BASE配置
     api_base = getattr(config, 'COMPAREGPT_API_BASE', None) if config else None
     # api_key="cgpt_fI7uOPx7zHCzpqOznpGJONl0OWaabe3B"

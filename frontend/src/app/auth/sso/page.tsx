@@ -27,6 +27,12 @@ const SSOPage = () => {
       }
 
       try {
+        // 退出之前的登录状态
+        const supabase = createClient();
+        await supabase.auth.signOut();
+        //Clear local storage after sign out
+        clearUserLocalStorage();
+
         // 调用后端API验证ticket
         const response = await backendApi.post('/sso/verify-token', {
           ticket: ticket
@@ -44,12 +50,6 @@ const SSOPage = () => {
         if (!email && !phone) {
           throw new Error('用户信息不完整');
         }
-        // 退出之前的登录状态
-        const supabase = createClient();
-        await supabase.auth.signOut();
-        // Clear local storage after sign out
-        clearUserLocalStorage();
-
 
         const access_token = response.data.access_token;
         const refresh_token = response.data.refresh_token;
