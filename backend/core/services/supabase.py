@@ -25,6 +25,7 @@ class DBConnection:
                     cls._instance = super().__new__(cls)
                     cls._instance._initialized = False
                     cls._instance._client = None
+                    cls._instance._last_health_check = 0
         return cls._instance
 
     def __init__(self):
@@ -78,13 +79,34 @@ class DBConnection:
                 cls._instance._client = None
                 logger.info("Database disconnected successfully")
 
+    # @property
+    # async def client(self) -> AsyncClient:
+    #     """Get the Supabase client instance."""
+    #     if not self._initialized:
+    #         # logger.debug("Supabase client not initialized, initializing now")
+    #         await self.initialize()
+    #     if not self._client:
+    #         logger.error("Database client is None after initialization")
+    #         raise RuntimeError("Database not initialized")
+    #     return self._client
+
     @property
     async def client(self) -> AsyncClient:
-        """Get the Supabase client instance."""
-        if not self._initialized:
-            # logger.debug("Supabase client not initialized, initializing now")
+        if not self._initialized or not self._client:
             await self.initialize()
-        if not self._client:
-            logger.error("Database client is None after initialization")
-            raise RuntimeError("Database not initialized")
+
+        import time
+        now = time.time()
+        # 每 60 秒检查一次
+        if now - self._last_health_check > 60:
+            try:
+                await self._client.table("agents").select("agent_id").limit(1).execute()
+            except Exception:
+                logger.warning("database client timeout, recreating ...")
+                self._initialized = False
+                self._client = None
+                await self.initialize()
+            self._last_health_check = now
+
         return self._client
+

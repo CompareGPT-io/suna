@@ -146,11 +146,21 @@ async def publish(channel: str, message: str):
     redis_client = await get_client()
     return await redis_client.publish(channel, message)
 
+_pubsub = None
+_pubsub_lock = asyncio.Lock()
 
 async def create_pubsub():
-    """Create a Redis pubsub object."""
-    redis_client = await get_client()
-    return redis_client.pubsub()
+    global _pubsub
+    async with _pubsub_lock:
+        if _pubsub is None:
+            redis_client = await get_client()
+            _pubsub = redis_client.pubsub()
+        return _pubsub
+    
+# async def create_pubsub():
+#     """Create a Redis pubsub object."""
+#     redis_client = await get_client()
+#     return redis_client.pubsub()
 
 
 # List operations
