@@ -314,6 +314,27 @@ class ThreadManager:
             native_max_auto_continues, latest_user_message_content, cancellation_event
         )
 
+
+    async def get_tenant_llm_config(self, thread_id: str) -> Dict[str, Any]:  
+        """获取线程关联的租户LLM配置"""  
+        try:  
+            client = await self.db.client
+            thread_row = await client.table('threads').select('account_id').eq('thread_id', thread_id).limit(1).execute()
+            user_id = thread_row.data[0]['account_id'] if thread_row.data and len(thread_row.data) > 0 else None
+           
+            from core.services.llm import get_user_api_keys
+            api_key = await get_user_api_keys(user_id)
+            from core.utils.config import config
+            api_base = getattr(config, 'COMPAREGPT_API_BASE', None) if config else None
+            return {
+                "api_key": api_key,
+                "api_base": api_base
+            }
+
+        except Exception as e:
+            logger.warning(f"Failed to get tenant config: {e}")
+            return None    
+
     async def _execute_run(
         self, thread_id: str, system_prompt: Dict[str, Any], llm_model: str,
         llm_temperature: float, llm_max_tokens: Optional[int], tool_choice: ToolChoice,
@@ -326,7 +347,7 @@ class ThreadManager:
         # CRITICAL: Ensure config is always a ProcessorConfig object
         if not isinstance(config, ProcessorConfig):
             logger.error(f"ERROR: config is {type(config)}, expected ProcessorConfig. Value: {config}")
-            config = ProcessorConfig()  # Create new instance as fallback
+            config = ProcessorConfig()  # Create new instance as fallback       
             
         try:
             # ===== CENTRAL CONFIGURATION =====
@@ -557,6 +578,10 @@ class ThreadManager:
             # The LLM's usage.prompt_tokens (reported after the call) is the accurate source of truth
             logger.info(f"📤 Sending {len(prepared_messages)} prepared messages to LLM")
 
+            tenant_config = await self.get_tenant_llm_config(thread_id)      
+            # api_key = tenant_config.get("api_key") if tenant_config else None
+            api_key = "cgpt_MHfdAz57C2abICQGHjab7X2huyT6fSRM"
+            api_base = "https://test.comparegpt.io/api"
             # Make LLM call
             try:
                 llm_response = await make_llm_api_call(
@@ -565,7 +590,9 @@ class ThreadManager:
                     max_tokens=llm_max_tokens,
                     tools=openapi_tool_schemas,
                     tool_choice=tool_choice if config.native_tool_calling else "none",
-                    stream=stream
+                    stream=stream,
+                    api_key=api_key,
+                    api_base=api_base
                 )
             except LLMError as e:
                 return {"type": "status", "status": "error", "message": str(e)}

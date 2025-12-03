@@ -168,11 +168,13 @@ VOICE_PROVIDERS = {
     "playht": "PlayHT",
     "elevenlabs": "ElevenLabs",
     "deepgram": "Deepgram",
-    "openai": "OpenAI"
+    "openai": "OpenAI",
+    "openai-compatible": "OPENAI_COMPATIBLE"
 }
 
 MODEL_PROVIDERS = {
     "openai": "OpenAI",
     "anthropic": "Anthropic",
-    "groq": "Groq"
+    "groq": "Groq",
+    "openai-compatible": "OPENAI_COMPATIBLE"
 }

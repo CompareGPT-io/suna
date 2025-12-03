@@ -28,7 +28,7 @@ class ModelRegistry:
     
     def _initialize_models(self):
         self.register(Model(  
-            id="openai-compatible/claude-haiku-4-5",  
+            id="claude-haiku-4-5",  
             name="Haiku 4.5",  
             provider=ModelProvider.OPENAI_COMPATIBLE,  
             aliases=["haiku-4.5", "claude-haiku-4.5", "Haiku 4.5"],  
@@ -48,7 +48,7 @@ class ModelRegistry:
         ))
         
         self.register(Model(  
-            id="openai-compatible/claude-sonnet-4-5",  
+            id="claude-sonnet-4-5",  
             name="Sonnet 4.5",  
             provider=ModelProvider.OPENAI_COMPATIBLE,  
             aliases=["sonnet-4.5", "claude-sonnet-4.5", "Sonnet 4.5"],  
@@ -152,7 +152,7 @@ class ModelRegistry:
         self.register(Model(  
             id="grok-4",  
             name="Grok 4",  
-            provider=ModelProvider.XAI,  
+            provider=ModelProvider.OPENAI_COMPATIBLE,  
             aliases=["grok-4", "Grok 4" ],  
             context_window=2_000_000,  # 根据实际规格调整  
             capabilities=[  
@@ -172,7 +172,7 @@ class ModelRegistry:
         self.register(Model(  
             id="grok-code-fast",  
             name="Grok Code Fast",  
-            provider=ModelProvider.XAI,  
+            provider=ModelProvider.OPENAI_COMPATIBLE,  
             aliases=["grok-code-fast", "Grok Code Fast"],  
             context_window=2_000_000,  # 根据实际规格调整  
             capabilities=[  
@@ -191,7 +191,7 @@ class ModelRegistry:
         self.register(Model(
             id="grok-4-fast-non-reasoning",
             name="Grok 4 Fast",
-            provider=ModelProvider.XAI,
+            provider=ModelProvider.OPENAI_COMPATIBLE,
             aliases=["grok-4-fast-non-reasoning", "Grok 4 Fast"],
             context_window=2_000_000,
             capabilities=[
@@ -211,7 +211,7 @@ class ModelRegistry:
         self.register(Model(  
             id="gpt-5.1",  
             name="GPT-5.1",  
-            provider=ModelProvider.OPENAI,  
+            provider=ModelProvider.OPENAI_COMPATIBLE,  
             aliases=["gpt-5.1", "GPT-5.1"],  
             context_window=400_000,  # 根据实际规格调整  
             capabilities=[  
@@ -232,7 +232,7 @@ class ModelRegistry:
         self.register(Model(
             id="gpt-5",
             name="GPT-5",
-            provider=ModelProvider.OPENAI,
+            provider=ModelProvider.OPENAI_COMPATIBLE,
             aliases=["gpt-5", "GPT-5"],
             context_window=400_000,
             capabilities=[
@@ -253,7 +253,7 @@ class ModelRegistry:
         self.register(Model(
             id="gpt-5-mini",
             name="GPT-5 Mini",
-            provider=ModelProvider.OPENAI,
+            provider=ModelProvider.OPENAI_COMPATIBLE,
             aliases=["gpt-5-mini", "GPT-5 Mini"],
             context_window=400_000,
             capabilities=[

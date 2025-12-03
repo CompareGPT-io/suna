@@ -311,7 +311,6 @@ class Configuration:
     API_BASE: Optional[str] = None  # 通用API基础URL配置
     OR_SITE_URL: Optional[str] = "https://kortix.ai"
     OR_APP_NAME: Optional[str] = "Kortix AI"
-    
     # Frontend URL configuration
     FRONTEND_URL_ENV: Optional[str] = None
     
@@ -449,7 +448,6 @@ class Configuration:
         'tier_25_170_yearly_commitment': 2500,
     }
 
-    COMPAREGPT_API_BASE: Optional[str] = None
 
     @property
     def MAX_PARALLEL_AGENT_RUNS(self) -> int:
