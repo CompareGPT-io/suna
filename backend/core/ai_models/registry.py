@@ -29,7 +29,7 @@ class ModelRegistry:
     def _initialize_models(self):
         self.register(Model(  
             id="claude-haiku-4-5",  
-            name="Haiku 4.5",  
+            name="claude-haiku-4-5",  
             provider=ModelProvider.OPENAI_COMPATIBLE,  
             aliases=["haiku-4.5", "claude-haiku-4.5", "Haiku 4.5"],  
             context_window=200_000,  
@@ -49,7 +49,7 @@ class ModelRegistry:
         
         self.register(Model(  
             id="claude-sonnet-4-5",  
-            name="Sonnet 4.5",  
+            name="claude-sonnet-4-5",  
             provider=ModelProvider.OPENAI_COMPATIBLE,  
             aliases=["sonnet-4.5", "claude-sonnet-4.5", "Sonnet 4.5"],  
             context_window=1_000_000,  

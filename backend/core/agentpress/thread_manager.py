@@ -325,7 +325,7 @@ class ThreadManager:
             from core.services.llm import get_user_api_keys
             api_key = await get_user_api_keys(user_id)
             from core.utils.config import config
-            api_base = getattr(config, 'COMPAREGPT_API_BASE', None) if config else None
+            api_base = getattr(config, 'OPENAI_COMPATIBLE_API_BASE', None) if config else None
             return {
                 "api_key": api_key,
                 "api_base": api_base
@@ -579,9 +579,10 @@ class ThreadManager:
             logger.info(f"📤 Sending {len(prepared_messages)} prepared messages to LLM")
 
             tenant_config = await self.get_tenant_llm_config(thread_id)      
-            # api_key = tenant_config.get("api_key") if tenant_config else None
-            api_key = "cgpt_MHfdAz57C2abICQGHjab7X2huyT6fSRM"
-            api_base = "https://test.comparegpt.io/api"
+            api_key = tenant_config.get("api_key") if tenant_config else None
+            api_base = tenant_config.get("api_base") if tenant_config else None
+            # api_key = "cgpt_MHfdAz57C2abICQGHjab7X2huyT6fSRM"
+            # api_base = "https://test.comparegpt.io/api"
             # Make LLM call
             try:
                 llm_response = await make_llm_api_call(
