@@ -1,6 +1,6 @@
 'use client';
 
-import { Project } from '@/lib/api/projects';
+import { Project } from '@/lib/api/threads';
 import { getUserFriendlyToolName } from '@/components/thread/utils';
 import React, { memo, useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import { Slider } from '@/components/ui/slider';
@@ -28,17 +28,17 @@ import { useDocumentModalStore } from '@/stores/use-document-modal-store';
 // Types & Interfaces
 // ============================================================================
 
+import { ToolCallData, ToolResultData } from './tool-views/types';
+
+/**
+ * Structured tool call input - data comes directly from metadata
+ */
 export interface ToolCallInput {
-  assistantCall: {
-    content?: string;
-    name?: string;
-    timestamp?: string;
-  };
-  toolResult?: {
-    content?: string;
-    isSuccess?: boolean;
-    timestamp?: string;
-  };
+  toolCall: ToolCallData;
+  toolResult?: ToolResultData;
+  assistantTimestamp?: string;
+  toolTimestamp?: string;
+  isSuccess?: boolean;
   messages?: ApiMessageType[];
 }
 
@@ -65,6 +65,7 @@ interface ToolCallSidePanelProps {
   onFileClick?: (filePath: string) => void;
   disableInitialAnimation?: boolean;
   compact?: boolean;
+  streamingText?: string; // Live streaming content from assistant message
 }
 
 interface ToolCallSnapshot {
@@ -108,15 +109,14 @@ const ViewToggle = memo(function ViewToggle({ currentView, onViewChange }: ViewT
           damping: 30
         }}
       />
-      
+
       <Button
         size="sm"
         onClick={() => onViewChange('tools')}
-        className={`relative z-10 h-7 w-7 p-0 rounded-xl bg-transparent hover:bg-transparent shadow-none ${
-          currentView === 'tools'
-            ? 'text-black'
-            : 'text-gray-500 dark:text-gray-400'
-        }`}
+        className={`relative z-10 h-7 w-7 p-0 rounded-xl bg-transparent hover:bg-transparent shadow-none ${currentView === 'tools'
+          ? 'text-black'
+          : 'text-gray-500 dark:text-gray-400'
+          }`}
         title="Switch to Tool View"
       >
         <Wrench className="h-3.5 w-3.5" />
@@ -125,11 +125,10 @@ const ViewToggle = memo(function ViewToggle({ currentView, onViewChange }: ViewT
       <Button
         size="sm"
         onClick={() => onViewChange('browser')}
-        className={`relative z-10 h-7 w-7 p-0 rounded-xl bg-transparent hover:bg-transparent shadow-none ${
-          currentView === 'browser'
-            ? 'text-black'
-            : 'text-gray-500 dark:text-gray-400'
-        }`}
+        className={`relative z-10 h-7 w-7 p-0 rounded-xl bg-transparent hover:bg-transparent shadow-none ${currentView === 'browser'
+          ? 'text-black'
+          : 'text-gray-500 dark:text-gray-400'
+          }`}
         title="Switch to Browser View"
       >
         <Globe className="h-3.5 w-3.5" />
@@ -160,7 +159,7 @@ const PanelHeader = memo(function PanelHeader({
   layoutId,
 }: PanelHeaderProps) {
   const title = agentName ? `${agentName}'s Computer` : "Suna's Computer";
-  
+
   if (variant === 'drawer') {
     return (
       <DrawerHeader className="pb-2">
@@ -460,12 +459,12 @@ const LoadingState = memo(function LoadingState({ agentName, onClose, isMobile }
   if (isMobile) {
     return (
       <DrawerContent className="h-[85vh]">
-        <PanelHeader 
+        <PanelHeader
           agentName={agentName}
           onClose={onClose}
           variant="drawer"
         />
-        
+
         <div className="flex-1 p-4 overflow-auto">
           <div className="space-y-4">
             <Skeleton className="h-8 w-32" />
@@ -484,7 +483,7 @@ const LoadingState = memo(function LoadingState({ agentName, onClose, isMobile }
         <div className="border rounded-2xl flex flex-col shadow-2xl bg-background w-[90%] sm:w-[450px] md:w-[500px] lg:w-[550px] xl:w-[650px]">
           <div className="flex-1 flex flex-col overflow-hidden">
             <div className="flex flex-col h-full">
-              <PanelHeader 
+              <PanelHeader
                 agentName={agentName}
                 onClose={onClose}
                 showMinimize={true}
@@ -511,7 +510,7 @@ LoadingState.displayName = 'LoadingState';
 // Main Component
 // ============================================================================
 
-export function ToolCallSidePanel({
+export const ToolCallSidePanel = memo(function ToolCallSidePanel({
   isOpen,
   onClose,
   toolCalls,
@@ -526,6 +525,7 @@ export function ToolCallSidePanel({
   onFileClick,
   disableInitialAnimation,
   compact = false,
+  streamingText,
 }: ToolCallSidePanelProps) {
   const t = useTranslations('thread');
   const [dots, setDots] = useState('');
@@ -552,10 +552,10 @@ export function ToolCallSidePanel({
 
   const persistentVncIframe = useMemo(() => {
     if (!sandbox || !sandbox.vnc_preview || !sandbox.pass || !sandbox.id) return null;
-    
+
     return (
       <div>
-        <HealthCheckedVncIframe 
+        <HealthCheckedVncIframe
           key={vncRefreshKey}
           sandbox={{
             id: sandbox.id,
@@ -572,18 +572,46 @@ export function ToolCallSidePanel({
     const lowerName = toolName.toLowerCase();
     return [
       'browser-navigate-to',
-      'browser-act', 
+      'browser-act',
       'browser-extract-content',
       'browser-screenshot'
     ].includes(lowerName);
   }, []);
 
+  // Initialize view to browser if browser action is in progress when panel opens
+  useEffect(() => {
+    if (!isInitialized && toolCallSnapshots.length > 0) {
+      const streamingSnapshot = toolCallSnapshots.find(snapshot =>
+        snapshot.toolCall.toolResult === undefined // No result = streaming
+      );
+
+      if (streamingSnapshot) {
+        const toolName = streamingSnapshot.toolCall.toolCall?.function_name?.replace(/_/g, '-');
+        const isStreamingBrowserTool = isBrowserTool(toolName);
+
+        if (isStreamingBrowserTool) {
+          setCurrentView('browser');
+        }
+      } else if (agentStatus === 'running') {
+        // Check if any browser tool exists in snapshots
+        const hasBrowserTool = toolCallSnapshots.some(snapshot => {
+          const toolName = snapshot.toolCall.toolCall?.function_name?.replace(/_/g, '-');
+          return isBrowserTool(toolName);
+        });
+
+        if (hasBrowserTool) {
+          setCurrentView('browser');
+        }
+      }
+    }
+  }, [toolCallSnapshots, isInitialized, isBrowserTool, agentStatus]);
+
   // Handle view toggle visibility and auto-switching logic
   useEffect(() => {
     const safeIndex = Math.min(internalIndex, Math.max(0, toolCallSnapshots.length - 1));
     const currentSnapshot = toolCallSnapshots[safeIndex];
-    const isCurrentSnapshotBrowserTool = isBrowserTool(currentSnapshot?.toolCall.assistantCall?.name);
-    
+    const isCurrentSnapshotBrowserTool = isBrowserTool(currentSnapshot?.toolCall.toolCall?.function_name?.replace(/_/g, '-'));
+
     if (agentStatus === 'idle') {
       if (!isCurrentSnapshotBrowserTool && currentViewRef.current === 'browser') {
         setCurrentView('tools');
@@ -592,19 +620,19 @@ export function ToolCallSidePanel({
         setCurrentView('browser');
       }
     } else if (agentStatus === 'running') {
-      const streamingSnapshot = toolCallSnapshots.find(snapshot => 
-        snapshot.toolCall.toolResult?.content === 'STREAMING'
+      const streamingSnapshot = toolCallSnapshots.find(snapshot =>
+        snapshot.toolCall.toolResult === undefined // No result = streaming
       );
-      
+
       if (streamingSnapshot) {
-        const streamingToolCall = streamingSnapshot.toolCall;
-        const toolName = streamingToolCall.assistantCall?.name;
+        const toolName = streamingSnapshot.toolCall.toolCall?.function_name?.replace(/_/g, '-');
         const isStreamingBrowserTool = isBrowserTool(toolName);
-        
-        if (isStreamingBrowserTool && currentViewRef.current === 'tools') {
+
+        // Always switch to browser view when browser action is in progress
+        if (isStreamingBrowserTool) {
           setCurrentView('browser');
         }
-        
+
         if (!isStreamingBrowserTool && currentViewRef.current === 'browser') {
           setCurrentView('tools');
         }
@@ -618,7 +646,7 @@ export function ToolCallSidePanel({
 
   const newSnapshots = useMemo(() => {
     return toolCalls.map((toolCall, index) => ({
-      id: `${index}-${toolCall.assistantCall.timestamp || Date.now()}`,
+      id: `${index}-${toolCall.assistantTimestamp || Date.now()}`,
       toolCall,
       index,
       timestamp: Date.now(),
@@ -630,18 +658,28 @@ export function ToolCallSidePanel({
     const hasNewSnapshots = newSnapshots.length > toolCallSnapshots.length;
     setToolCallSnapshots(newSnapshots);
 
+    // Check if a new browser tool call started and switch to browser view
+    if (hasNewSnapshots && agentStatus === 'running') {
+      const newSnapshot = newSnapshots[newSnapshots.length - 1];
+      const toolName = newSnapshot?.toolCall.toolCall?.function_name?.replace(/_/g, '-');
+      const isNewBrowserTool = isBrowserTool(toolName);
+
+      // If it's a browser tool and doesn't have a result yet (streaming), switch to browser view
+      if (isNewBrowserTool && newSnapshot.toolCall.toolResult === undefined) {
+        setCurrentView('browser');
+      }
+    }
+
     if (!isInitialized && newSnapshots.length > 0) {
       const completedCount = newSnapshots.filter(s =>
-        s.toolCall.toolResult?.content &&
-        s.toolCall.toolResult.content !== 'STREAMING'
+        s.toolCall.toolResult !== undefined // Has result = completed
       ).length;
 
       if (completedCount > 0) {
         let lastCompletedIndex = -1;
         for (let i = newSnapshots.length - 1; i >= 0; i--) {
           const snapshot = newSnapshots[i];
-          if (snapshot.toolCall.toolResult?.content &&
-            snapshot.toolCall.toolResult.content !== 'STREAMING') {
+          if (snapshot.toolCall.toolResult !== undefined) {
             lastCompletedIndex = i;
             break;
           }
@@ -655,12 +693,18 @@ export function ToolCallSidePanel({
       setInternalIndex(newSnapshots.length - 1);
     } else if (hasNewSnapshots && navigationMode === 'manual') {
       const wasAtLatest = internalIndex === toolCallSnapshots.length - 1;
-      if (wasAtLatest && agentStatus === 'running') {
+      const latestSnapshot = newSnapshots[newSnapshots.length - 1];
+      const latestToolName = latestSnapshot?.toolCall.toolCall?.function_name?.replace(/_/g, '-').toLowerCase();
+      const isLatestFileOp = latestToolName && ['create-file', 'edit-file', 'full-file-rewrite', 'read-file', 'delete-file'].includes(latestToolName);
+
+      // Auto-jump to latest if: was at latest OR new tool is a file operation
+      if ((wasAtLatest || isLatestFileOp) && agentStatus === 'running') {
+        console.log('[TOOL PANEL] Auto-jumping to latest:', { wasAtLatest, isLatestFileOp, latestToolName });
         setNavigationMode('live');
         setInternalIndex(newSnapshots.length - 1);
       }
     }
-  }, [toolCalls, navigationMode, toolCallSnapshots.length, isInitialized, internalIndex, agentStatus, newSnapshots]);
+  }, [toolCalls, navigationMode, toolCallSnapshots.length, isInitialized, internalIndex, agentStatus, newSnapshots, isBrowserTool]);
 
   useEffect(() => {
     if ((!isInitialized || navigationMode === 'manual') && toolCallSnapshots.length > 0) {
@@ -676,8 +720,7 @@ export function ToolCallSidePanel({
     const latest = Math.max(0, total - 1);
 
     const completed = toolCallSnapshots.filter(snapshot =>
-      snapshot.toolCall.toolResult?.content &&
-      snapshot.toolCall.toolResult.content !== 'STREAMING'
+      snapshot.toolCall.toolResult !== undefined // Has result = completed
     );
     const completedCount = completed.length;
 
@@ -696,38 +739,41 @@ export function ToolCallSidePanel({
   let displayIndex = safeInternalIndex;
   const displayTotalCalls = totalCalls;
 
-  const isCurrentToolStreaming = currentToolCall?.toolResult?.content === 'STREAMING';
-  if (isCurrentToolStreaming && totalCompletedCalls > 0) {
+  const isCurrentToolStreaming = currentToolCall?.toolResult === undefined;
+
+  // Check if current streaming tool is a file operation
+  const currentToolName = currentToolCall?.toolCall?.function_name?.replace(/_/g, '-').toLowerCase();
+  const isFileOperation = currentToolName && ['create-file', 'edit-file', 'full-file-rewrite', 'read-file', 'delete-file'].includes(currentToolName);
+
+  console.log('[TOOL PANEL] Current tool:', {
+    currentToolName,
+    isFileOperation,
+    isCurrentToolStreaming,
+    totalCompletedCalls,
+    safeInternalIndex,
+    totalCalls
+  });
+
+  // Only fallback to last completed if NOT a file operation (file ops should stream)
+  if (isCurrentToolStreaming && totalCompletedCalls > 0 && !isFileOperation) {
     const lastCompletedSnapshot = completedToolCalls[completedToolCalls.length - 1];
-    displayToolCall = lastCompletedSnapshot.toolCall;
-    displayIndex = completedToolCalls.length - 1;
+    // Ensure the snapshot has a valid toolCall before using it
+    if (lastCompletedSnapshot?.toolCall?.toolCall) {
+      displayToolCall = lastCompletedSnapshot.toolCall;
+      displayIndex = completedToolCalls.length - 1;
+      console.log('[TOOL PANEL] Falling back to last completed tool');
+    }
   }
 
-  const isStreaming = displayToolCall?.toolResult?.content === 'STREAMING';
+  const isStreaming = displayToolCall?.toolResult === undefined;
 
-  const getActualSuccess = (toolCall: any): boolean => {
-    const content = toolCall?.toolResult?.content;
-    if (!content) return toolCall?.toolResult?.isSuccess ?? true;
-
-    const safeParse = (data: any) => {
-      try { return typeof data === 'string' ? JSON.parse(data) : data; }
-      catch { return null; }
-    };
-
-    const parsed = safeParse(content);
-    if (!parsed) return toolCall?.toolResult?.isSuccess ?? true;
-
-    if (parsed.content) {
-      const inner = safeParse(parsed.content);
-      if (inner?.tool_execution?.result?.success !== undefined) {
-        return inner.tool_execution.result.success;
-      }
+  const getActualSuccess = (toolCall: ToolCallInput): boolean => {
+    // Check if we have a result object with success field
+    if (toolCall?.toolResult?.success !== undefined) {
+      return toolCall.toolResult.success;
     }
-    const success = parsed.tool_execution?.result?.success ??
-      parsed.result?.success ??
-      parsed.success;
-
-    return success !== undefined ? success : (toolCall?.toolResult?.isSuccess ?? true);
+    // Fallback to isSuccess
+    return toolCall?.isSuccess ?? true;
   };
 
   const isSuccess = isStreaming ? true : getActualSuccess(displayToolCall);
@@ -743,26 +789,18 @@ export function ToolCallSidePanel({
   }, []);
 
   const handleCopyContent = useCallback(async () => {
-    const toolContent = displayToolCall?.toolResult?.content;
-    if (!toolContent || toolContent === 'STREAMING') return;
+    const toolResult = displayToolCall?.toolResult;
+    if (!toolResult) return;
 
     let fileContent = '';
 
-    try {
-      const parsed = JSON.parse(toolContent);
-      if (parsed.content && typeof parsed.content === 'string') {
-        fileContent = parsed.content;
-      } else if (parsed.file_content && typeof parsed.file_content === 'string') {
-        fileContent = parsed.file_content;
-      } else if (parsed.result && typeof parsed.result === 'string') {
-        fileContent = parsed.result;
-      } else if (parsed.toolOutput && typeof parsed.toolOutput === 'string') {
-        fileContent = parsed.toolOutput;
-      } else {
-        fileContent = JSON.stringify(parsed, null, 2);
-      }
-    } catch (e) {
-      fileContent = typeof toolContent === 'string' ? toolContent : JSON.stringify(toolContent, null, 2);
+    // Extract from structured result
+    if (typeof toolResult.output === 'string') {
+      fileContent = toolResult.output;
+    } else if (toolResult.output) {
+      fileContent = JSON.stringify(toolResult.output, null, 2);
+    } else {
+      fileContent = JSON.stringify(toolResult, null, 2);
     }
 
     const success = await copyToClipboard(fileContent);
@@ -771,7 +809,7 @@ export function ToolCallSidePanel({
     } else {
       toast.error('Failed to copy file content');
     }
-  }, [displayToolCall?.toolResult?.content, copyToClipboard]);
+  }, [displayToolCall?.toolResult, copyToClipboard]);
 
   const internalNavigate = useCallback((newIndex: number, source: string = 'internal') => {
     if (newIndex < 0 || newIndex >= totalCalls) return;
@@ -831,7 +869,7 @@ export function ToolCallSidePanel({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isDocumentModalOpen) return;
-      
+
       if ((event.metaKey || event.ctrlKey) && event.key === 'i') {
         event.preventDefault();
         handleClose();
@@ -892,7 +930,7 @@ export function ToolCallSidePanel({
       return (
         <div className="flex flex-col h-full">
           {!isMobile && (
-            <PanelHeader 
+            <PanelHeader
               agentName={agentName}
               onClose={handleClose}
             />
@@ -903,12 +941,13 @@ export function ToolCallSidePanel({
     }
 
     if (!displayToolCall && toolCallSnapshots.length > 0) {
-      const firstStreamingTool = toolCallSnapshots.find(s => s.toolCall.toolResult?.content === 'STREAMING');
+      const firstStreamingTool = toolCallSnapshots.find(s => s.toolCall.toolResult === undefined);
       if (firstStreamingTool && totalCompletedCalls === 0) {
+        const toolName = firstStreamingTool.toolCall.toolCall?.function_name?.replace(/_/g, '-') || 'Tool';
         return (
           <div className="flex flex-col h-full">
             {!isMobile && (
-              <PanelHeader 
+              <PanelHeader
                 agentName={agentName}
                 onClose={handleClose}
                 isStreaming={true}
@@ -936,7 +975,7 @@ export function ToolCallSidePanel({
                     Tool is running
                   </h3>
                   <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                    {getUserFriendlyToolName(firstStreamingTool.toolCall.assistantCall.name || 'Tool')} is currently executing. Results will appear here when complete.
+                    {getUserFriendlyToolName(toolName)} is currently executing. Results will appear here when complete.
                   </p>
                 </div>
               </div>
@@ -948,7 +987,7 @@ export function ToolCallSidePanel({
       return (
         <div className="flex flex-col h-full">
           {!isMobile && (
-            <PanelHeader 
+            <PanelHeader
               agentName={agentName}
               onClose={handleClose}
             />
@@ -963,13 +1002,33 @@ export function ToolCallSidePanel({
       );
     }
 
+    // Ensure displayToolCall and toolCall exist before rendering
+    if (!displayToolCall || !displayToolCall.toolCall) {
+      return (
+        <div className="flex flex-col h-full">
+          {!isMobile && (
+            <PanelHeader
+              agentName={agentName}
+              onClose={handleClose}
+            />
+          )}
+          <div className="flex-1 p-4 overflow-auto">
+            <div className="space-y-4">
+              <Skeleton className="h-8 w-32" />
+              <Skeleton className="h-20 w-full rounded-md" />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Pass structured data directly from metadata - NO CONTENT PARSING
     const toolView = (
       <ToolView
-        name={displayToolCall.assistantCall.name}
-        assistantContent={displayToolCall.assistantCall.content}
-        toolContent={displayToolCall.toolResult?.content}
-        assistantTimestamp={displayToolCall.assistantCall.timestamp}
-        toolTimestamp={displayToolCall.toolResult?.timestamp}
+        toolCall={displayToolCall.toolCall}
+        toolResult={displayToolCall.toolResult}
+        assistantTimestamp={displayToolCall.assistantTimestamp}
+        toolTimestamp={displayToolCall.toolTimestamp}
         isSuccess={isSuccess}
         isStreaming={isStreaming}
         project={project}
@@ -978,14 +1037,15 @@ export function ToolCallSidePanel({
         currentIndex={displayIndex}
         totalCalls={displayTotalCalls}
         onFileClick={onFileClick}
-        viewToggle={<ViewToggle currentView={currentView} onViewChange={setCurrentView} />}  
+        viewToggle={<ViewToggle currentView={currentView} onViewChange={setCurrentView} />}
+        streamingText={isStreaming ? streamingText : undefined}
       />
     );
 
     return (
       <div className="flex flex-col h-full">
         {!isMobile && (
-          <PanelHeader 
+          <PanelHeader
             agentName={agentName}
             onClose={handleClose}
             isStreaming={isStreaming}
@@ -1002,11 +1062,11 @@ export function ToolCallSidePanel({
               </div>
             </div>
           )}
-          
+
           {!persistentVncIframe && currentView === 'browser' && (
             <div className="h-full flex flex-col">
               <BrowserHeader isConnected={false} viewToggle={<ViewToggle currentView={currentView} onViewChange={setCurrentView} />} />
-              
+
               <div className="flex-1 flex flex-col items-center justify-center p-8 bg-zinc-50 dark:bg-zinc-900/50">
                 <div className="flex flex-col items-center space-y-4 max-w-sm text-center">
                   <div className="w-16 h-16 bg-zinc-100 dark:bg-zinc-800 rounded-full flex items-center justify-center border-2 border-zinc-200 dark:border-zinc-700">
@@ -1024,7 +1084,7 @@ export function ToolCallSidePanel({
               </div>
             </div>
           )}
-          
+
           {currentView === 'tools' && toolView}
         </div>
       </div>
@@ -1036,16 +1096,16 @@ export function ToolCallSidePanel({
     return (
       <Drawer open={isOpen} onOpenChange={(open) => !open && onClose()}>
         <DrawerContent className="h-[85vh]">
-          <PanelHeader 
+          <PanelHeader
             agentName={agentName}
             onClose={handleClose}
             variant="drawer"
           />
-          
+
           <div className="flex-1 flex flex-col overflow-hidden">
             {renderContent()}
           </div>
-          
+
           {(displayTotalCalls > 1 || (isCurrentToolStreaming && totalCompletedCalls > 0)) && (
             <NavigationControls
               displayIndex={displayIndex}
@@ -1122,39 +1182,39 @@ export function ToolCallSidePanel({
   if (!isOpen) {
     return null;
   }
-  
+
   return (
     <motion.div
       key="sidepanel-resizable"
       initial={disableInitialAnimation ? { opacity: 1 } : { opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{
-        opacity: { 
+        opacity: {
           duration: disableInitialAnimation ? 0 : 0.2,
           ease: [0.4, 0, 0.2, 1]
         }
       }}
       className="h-full w-full flex flex-col border rounded-3xl bg-card overflow-hidden"
     >
-          <div className="flex-1 flex flex-col overflow-hidden">
-            {renderContent()}
-          </div>
-          {(displayTotalCalls > 1 || (isCurrentToolStreaming && totalCompletedCalls > 0)) && (
-            <NavigationControls
-              displayIndex={displayIndex}
-              displayTotalCalls={displayTotalCalls}
-              safeInternalIndex={safeInternalIndex}
-              latestIndex={latestIndex}
-              isLiveMode={isLiveMode}
-              agentStatus={agentStatus}
-              onPrevious={navigateToPrevious}
-              onNext={navigateToNext}
-              onSliderChange={handleSliderChange}
-              onJumpToLive={jumpToLive}
-              onJumpToLatest={jumpToLatest}
-              isMobile={false}
-            />
-          )}
-        </motion.div>
+      <div className="flex-1 flex flex-col overflow-hidden">
+        {renderContent()}
+      </div>
+      {(displayTotalCalls > 1 || (isCurrentToolStreaming && totalCompletedCalls > 0)) && (
+        <NavigationControls
+          displayIndex={displayIndex}
+          displayTotalCalls={displayTotalCalls}
+          safeInternalIndex={safeInternalIndex}
+          latestIndex={latestIndex}
+          isLiveMode={isLiveMode}
+          agentStatus={agentStatus}
+          onPrevious={navigateToPrevious}
+          onNext={navigateToNext}
+          onSliderChange={handleSliderChange}
+          onJumpToLive={jumpToLive}
+          onJumpToLatest={jumpToLatest}
+          isMobile={false}
+        />
+      )}
+    </motion.div>
   );
-}
+});

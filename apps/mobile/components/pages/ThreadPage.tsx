@@ -10,7 +10,7 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import LottieView from 'lottie-react-native';
-import { ThreadContent, ToolCallPanel, ChatInputSection, ChatDrawers } from '@/components/chat';
+import { ThreadContent, ToolCallPanel, ChatInputSection, ChatDrawers, type ToolMessagePair } from '@/components/chat';
 import { ThreadHeader, ThreadActionsDrawer } from '@/components/threads';
 import { FileManagerScreen } from '@/components/files';
 import { useChatCommons, type UseChatReturn, useDeleteThread, useShareThread } from '@/hooks';
@@ -19,7 +19,6 @@ import { Text } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
 import { MessageCircle, ArrowDown, AlertCircle, X } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useGuestMode } from '@/contexts';
 
 interface ThreadPageProps {
   onMenuPress?: () => void;
@@ -225,7 +224,6 @@ export function ThreadPage({
   chat,
   isAuthenticated,
 }: ThreadPageProps) {
-  const { isGuestMode } = useGuestMode();
   const { agentManager, audioRecorder, audioHandlers, isTranscribing } = useChatCommons(chat);
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -242,7 +240,6 @@ export function ThreadPage({
 
   React.useEffect(() => {
     if (isFileManagerVisible) {
-      console.log('[ThreadPage] File manager opened - refetching thread/sandbox data...');
       refetchThreadData();
     }
   }, [isFileManagerVisible, refetchThreadData]);
@@ -308,70 +305,69 @@ export function ThreadPage({
 
   const handleRefresh = React.useCallback(async () => {
     if (chat.isStreaming || chat.isAgentRunning) {
-      console.log('⚠️ Cannot refresh while streaming');
       return;
     }
 
-    console.log('🔄 Pull to refresh triggered');
     setIsRefreshing(true);
 
     try {
       await chat.refreshMessages();
-      console.log('✅ Messages refreshed');
     } catch (error) {
-      console.error('❌ Failed to refresh:', error);
+      console.error('Failed to refresh:', error);
     } finally {
       setIsRefreshing(false);
     }
   }, [chat]);
 
+  // Memoized handlers for ThreadContent
+  const handleToolClick = React.useCallback((assistantMessageId: string | null, toolName: string) => {
+    // Tool click handler - can be extended for analytics
+  }, []);
+
+  const handleToolPress = React.useCallback((toolMessages: ToolMessagePair[], initialIndex: number) => {
+    chat.setSelectedToolData({ toolMessages, initialIndex });
+  }, [chat]);
+
+  const handleFilePress = React.useCallback((filePath: string) => {
+    const normalizedPath = filePath.startsWith('/') ? filePath : `/workspace/${filePath}`;
+    setSelectedFilePath(normalizedPath);
+    setIsFileManagerVisible(true);
+  }, []);
+
+  // Memoized handlers for ToolCallPanel
+  const handleCloseToolPanel = React.useCallback(() => {
+    chat.setSelectedToolData(null);
+  }, [chat]);
+
+  // Memoized handlers for FileManagerScreen
+  const handleCloseFileManager = React.useCallback(() => {
+    setIsFileManagerVisible(false);
+    setSelectedFilePath(undefined);
+  }, []);
+
+  // Ensure thread content is loaded when ThreadPage mounts or thread changes
   const hasInitializedRef = React.useRef(false);
   const lastThreadIdRef = React.useRef<string | undefined>(undefined);
 
   React.useEffect(() => {
     const currentThreadId = chat.activeThread?.id;
-    if (!currentThreadId) {
-      console.log('📱 [ThreadPage] No active thread');
-      return;
-    }
+    if (!currentThreadId) return;
 
     const isInitialMount = !hasInitializedRef.current;
     const isThreadChanged = lastThreadIdRef.current !== currentThreadId;
 
     if (isInitialMount || isThreadChanged) {
-      console.log('🔄 [ThreadPage] Thread mount/change detected:', {
-        threadId: currentThreadId,
-        isInitialMount,
-        isThreadChanged,
-        hasMessages: messages.length > 0,
-        isLoading
-      });
-
       hasInitializedRef.current = true;
       lastThreadIdRef.current = currentThreadId;
 
       if (messages.length === 0 && !isLoading && !chat.isStreaming) {
-        console.log('📡 [ThreadPage] No messages found, fetching from backend');
         chat.refreshMessages().catch(error => {
-          console.error('❌ [ThreadPage] Failed to load thread messages:', error);
+          console.error('Failed to load thread messages:', error);
           Alert.alert('Error', 'Failed to load thread messages. Please try again.');
         });
       }
     }
   }, [chat.activeThread?.id, messages.length, isLoading, chat.isStreaming, chat.refreshMessages]);
-
-  React.useEffect(() => {
-    console.log('🔄 [ThreadPage] Loading state changed:', {
-      isLoading,
-      hasMessages,
-      messageCount: messages.length,
-      threadId: chat.activeThread?.id,
-      isUserScrolling,
-      showScrollToBottom,
-      topInset: insets.top,
-      scrollViewPaddingTop: insets.top + 60,
-    });
-  }, [isLoading, hasMessages, messages.length, chat.activeThread?.id, isUserScrolling, showScrollToBottom, insets.top]);
 
   return (
     <View className="flex-1 bg-background">
@@ -469,19 +465,10 @@ export function ThreadPage({
               agentStatus={chat.isAgentRunning ? 'running' : 'idle'}
               streamHookStatus={chat.isStreaming ? 'streaming' : 'idle'}
               sandboxId={chat.activeSandboxId || fullThreadData?.project?.sandbox?.id}
-              handleToolClick={(assistantMessageId: string | null, toolName: string) => {
-                console.log('[ThreadPage] Tool clicked:', toolName);
-              }}
-              onToolPress={(toolMessages, initialIndex) => {
-                console.log('[ThreadPage] Tool card pressed, opening panel');
-                chat.setSelectedToolData({ toolMessages, initialIndex });
-              }}
-              onFilePress={(filePath: string) => {
-                console.log('[ThreadPage] File clicked:', filePath);
-                const normalizedPath = filePath.startsWith('/') ? filePath : `/workspace/${filePath}`;
-                setSelectedFilePath(normalizedPath);
-                setIsFileManagerVisible(true);
-              }}
+              handleToolClick={handleToolClick}
+              onToolPress={handleToolPress}
+              onFilePress={handleFilePress}
+              onPromptFill={chat.setInputValue}
             />
           </ScrollView>
         )}
@@ -499,18 +486,16 @@ export function ThreadPage({
       )}
 
       <ThreadHeader
-        threadTitle={isGuestMode ? 'Temporary Chat' : (fullThreadData?.project?.name || fullThreadData?.title || chat.activeThread?.title)}
-        onTitleChange={isGuestMode ? undefined : async (newTitle) => {
-          console.log('📝 Thread title changed to:', newTitle);
+        threadTitle={fullThreadData?.project?.name || fullThreadData?.title || chat.activeThread?.title}
+        onTitleChange={async (newTitle) => {
           try {
             await chat.updateThreadTitle(newTitle);
           } catch (error) {
-            console.error('❌ Failed to update thread title:', error);
+            console.error('Failed to update thread title:', error);
           }
         }}
         onMenuPress={onMenuPress}
         onActionsPress={() => setIsThreadActionsVisible(true)}
-        isGuestMode={isGuestMode}
       />
 
       <ChatInputSection
@@ -521,12 +506,12 @@ export function ThreadPage({
         }}
         onSendAudio={audioHandlers.handleSendAudio}
         onAttachPress={chat.openAttachmentDrawer}
-        onAgentPress={isGuestMode ? () => { } : agentManager.openDrawer}
+        onAgentPress={agentManager.openDrawer}
         onAudioRecord={audioHandlers.handleStartRecording}
         onCancelRecording={audioHandlers.handleCancelRecording}
         onStopAgentRun={chat.stopAgent}
         placeholder={chat.getPlaceholder()}
-        agent={isGuestMode ? undefined : (agentManager.selectedAgent || undefined)}
+        agent={agentManager.selectedAgent || undefined}
         isRecording={audioRecorder.isRecording}
         recordingDuration={audioRecorder.recordingDuration}
         audioLevel={audioRecorder.audioLevel}
@@ -540,11 +525,10 @@ export function ThreadPage({
         isAgentRunning={chat.isAgentRunning}
         isSendingMessage={chat.isSendingMessage}
         isTranscribing={isTranscribing}
-        isGuestMode={isGuestMode}
       />
 
       <ChatDrawers
-        isAgentDrawerVisible={!isGuestMode && agentManager.isDrawerVisible}
+        isAgentDrawerVisible={agentManager.isDrawerVisible}
         onCloseAgentDrawer={agentManager.closeDrawer}
         isAttachmentDrawerVisible={chat.isAttachmentDrawerVisible}
         onCloseAttachmentDrawer={chat.closeAttachmentDrawer}
@@ -559,8 +543,6 @@ export function ThreadPage({
         onShare={async () => {
           if (!chat.activeThread?.id) return;
 
-          console.log('📤 Share thread:', chat.activeThread?.title);
-
           try {
             await shareThreadMutation.mutateAsync(chat.activeThread.id);
             setIsThreadActionsVisible(false);
@@ -569,7 +551,6 @@ export function ThreadPage({
           }
         }}
         onFiles={() => {
-          console.log('📁 Manage files:', chat.activeThread?.title);
           setIsThreadActionsVisible(false);
           setIsFileManagerVisible(true);
         }}
@@ -595,14 +576,11 @@ export function ThreadPage({
                   if (!chat.activeThread?.id) return;
 
                   try {
-                    console.log('🗑️ Deleting thread:', threadTitle);
                     await deleteThreadMutation.mutateAsync(chat.activeThread.id);
                     chat.startNewChat();
                     if (router.canGoBack()) {
                       router.back();
                     }
-
-                    console.log('✅ Thread deleted successfully');
                   } catch (error) {
                     console.error('Failed to delete thread:', error);
                     Alert.alert('Error', 'Failed to delete thread. Please try again.');
@@ -616,14 +594,15 @@ export function ThreadPage({
 
       <ToolCallPanel
         visible={!!chat.selectedToolData}
-        onClose={() => chat.setSelectedToolData(null)}
+        onClose={handleCloseToolPanel}
         toolMessages={chat.selectedToolData?.toolMessages || []}
         initialIndex={chat.selectedToolData?.initialIndex || 0}
         project={fullThreadData?.project ? {
           id: fullThreadData.project.id,
           name: fullThreadData.project.name,
-          sandbox_id: fullThreadData.project.sandbox?.id
+          sandbox: fullThreadData.project.sandbox
         } : undefined}
+        onPromptFill={chat.setInputValue}
       />
 
       <Modal
@@ -639,10 +618,7 @@ export function ThreadPage({
             sandboxUrl={fullThreadData?.project?.sandbox?.sandbox_url}
             initialFilePath={selectedFilePath}
             isStreaming={chat.isStreaming}
-            onClose={() => {
-              setIsFileManagerVisible(false);
-              setSelectedFilePath(undefined);
-            }}
+            onClose={handleCloseFileManager}
           />
         ) : (
           <View style={{ flex: 1, backgroundColor: isDark ? '#121215' : '#f8f8f8' }}>

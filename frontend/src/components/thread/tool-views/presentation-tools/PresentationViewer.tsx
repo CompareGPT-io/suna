@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Card,
   CardContent,
@@ -29,7 +29,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { ToolViewProps } from '../types';
-import { formatTimestamp, extractToolData, getToolTitle } from '../utils';
+import { formatTimestamp, getToolTitle } from '../utils';
 import { downloadPresentation, handleGoogleSlidesUpload } from '../utils/presentation-utils';
 import { constructHtmlPreviewUrl } from '@/lib/utils/url';
 import { CodeBlockCode } from '@/components/ui/code-block';
@@ -38,6 +38,8 @@ import { FullScreenPresentationViewer } from './FullScreenPresentationViewer';
 import { DownloadFormat } from '../utils/presentation-utils';
 import { PresentationSlideCard } from './PresentationSlideCard';
 import { usePresentationViewerStore } from '@/stores/presentation-viewer-store';
+import { backendApi } from '@/lib/api-client';
+import { useDownloadRestriction } from '@/hooks/billing';
 
 interface SlideMetadata {
   title: string;
@@ -62,13 +64,12 @@ interface PresentationViewerProps extends ToolViewProps {
 }
 
 export function PresentationViewer({
-  assistantContent,
-  toolContent,
+  toolCall,
+  toolResult,
   assistantTimestamp,
   toolTimestamp,
   isSuccess = true,
   isStreaming = false,
-  name,
   project,
   showHeader = true,
 }: PresentationViewerProps) {
@@ -78,50 +79,58 @@ export function PresentationViewer({
   const [error, setError] = useState<string | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
   const [hasScrolledToCurrentSlide, setHasScrolledToCurrentSlide] = useState(false);
-  const [backgroundRetryInterval, setBackgroundRetryInterval] = useState<NodeJS.Timeout | null>(null);
+  const retryTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const hasLoadedRef = useRef(false);
+  const sandboxCheckIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const isEnsuringSandboxRef = useRef(false);
+  
+  // Cache metadata by presentation name to avoid re-loading when switching between tool calls
+  const metadataCacheRef = useRef<Map<string, PresentationMetadata>>(new Map());
+  const lastPresentationNameRef = useRef<string | null>(null);
 
   const [visibleSlide, setVisibleSlide] = useState<number | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  
+  // Download restriction for free tier users
+  const { isRestricted: isDownloadRestricted, openUpgradeModal } = useDownloadRestriction({
+    featureName: 'presentations',
+  });
   
   // Use shared modal store for full screen viewer
   const { isOpen, presentationName, sandboxUrl, initialSlide, openPresentation, closePresentation } = usePresentationViewerStore();
   const viewerState = { isOpen, presentationName, sandboxUrl, initialSlide };
 
-  // Extract presentation info from tool data
-  const { toolResult } = extractToolData(toolContent);
+  // Extract presentation info from toolResult.output (from metadata)
   let extractedPresentationName: string | undefined;
   let extractedPresentationPath: string | undefined;
   let currentSlideNumber: number | undefined;
   let presentationTitle: string | undefined;
   let toolExecutionError: string | undefined;
 
-  if (toolResult && toolResult.toolOutput && toolResult.toolOutput !== 'STREAMING') {
+  if (toolResult?.output) {
     try {
-      let output;
+      let output = toolResult.output;
       
-      if (typeof toolResult.toolOutput === 'string') {
+      // Handle string output
+      if (typeof output === 'string') {
         // Check if the string looks like an error message
-        if (toolResult.toolOutput.startsWith('Error') || toolResult.toolOutput.includes('exec')) {
-          console.error('Tool execution error:', toolResult.toolOutput);
-          toolExecutionError = toolResult.toolOutput;
-          // Don't return early - let the component render the error state
+        if (output.startsWith('Error') || output.includes('exec')) {
+          console.error('Tool execution error:', output);
+          toolExecutionError = output;
         } else {
           // Try to parse as JSON
           try {
-            output = JSON.parse(toolResult.toolOutput);
+            output = JSON.parse(output);
           } catch (parseError) {
             console.error('Failed to parse tool output as JSON:', parseError);
-            console.error('Raw tool output:', toolResult.toolOutput);
-            toolExecutionError = `Failed to parse tool output: ${toolResult.toolOutput}`;
-            // Don't return early - let the component render the error state
+            console.error('Raw tool output:', output);
+            toolExecutionError = `Failed to parse tool output: ${output}`;
           }
         }
-      } else {
-        output = toolResult.toolOutput;
       }
       
       // Only extract data if we have a valid parsed object
-      if (output && typeof output === 'object') {
+      if (output && typeof output === 'object' && !toolExecutionError) {
         extractedPresentationName = output.presentation_name;
         extractedPresentationPath = output.presentation_path;
         currentSlideNumber = output.slide_number;
@@ -129,32 +138,85 @@ export function PresentationViewer({
       }
     } catch (e) {
       console.error('Failed to process tool output:', e);
-      console.error('Tool output type:', typeof toolResult.toolOutput);
-      console.error('Tool output value:', toolResult.toolOutput);
+      console.error('Tool output type:', typeof toolResult.output);
+      console.error('Tool output value:', toolResult.output);
       toolExecutionError = `Unexpected error processing tool output: ${String(e)}`;
     }
   }
 
   // Get tool title for display
-  const toolTitle = getToolTitle(name || 'presentation-viewer');
+  const name = toolCall?.function_name?.replace(/_/g, '-').toLowerCase() || 'presentation-viewer';
+  const toolTitle = getToolTitle(name);
 
   // Helper function to sanitize filename (matching backend logic)
   const sanitizeFilename = (name: string): string => {
     return name.replace(/[^a-zA-Z0-9\-_]/g, '').toLowerCase();
   };
 
-  // Load metadata.json for the presentation with retry logic
-  const loadMetadata = async (retryCount = 0, maxRetries = 5) => {
-    if (!extractedPresentationName || !project?.sandbox?.sandbox_url) return;
+  // Ensure sandbox is active and wait for sandbox URL
+  const ensureSandboxActive = useCallback(async () => {
+    if (!project?.id || !project?.sandbox?.id || isEnsuringSandboxRef.current) {
+      return;
+    }
+
+    isEnsuringSandboxRef.current = true;
     
-    setIsLoadingMetadata(true);
+    try {
+      const response = await backendApi.post(
+        `/project/${project.id}/sandbox/ensure-active`,
+        {},
+        { showErrors: false }
+      );
+
+      if (response.error) {
+        console.warn('Failed to ensure sandbox is active:', response.error);
+        isEnsuringSandboxRef.current = false;
+        return;
+      }
+      
+      // Dispatch event for other components
+      window.dispatchEvent(new CustomEvent('sandbox-active', {
+        detail: { sandboxId: project.sandbox.id, projectId: project.id }
+      }));
+      
+      isEnsuringSandboxRef.current = false;
+    } catch (err) {
+      console.error('Error ensuring sandbox is active:', err);
+      isEnsuringSandboxRef.current = false;
+    }
+  }, [project?.id, project?.sandbox?.id]);
+
+  // Load metadata.json for the presentation with retry logic
+  const loadMetadata = useCallback(async (retryCount = 0, maxRetries = Infinity, forceRefresh = false) => {
+    // If sandbox URL isn't available yet, wait and don't set loading state
+    if (!extractedPresentationName || !project?.sandbox?.sandbox_url) {
+      setIsLoadingMetadata(false);
+      return;
+    }
+
+    const sanitizedPresentationName = sanitizeFilename(extractedPresentationName);
+    
+    // Check if we have cached metadata for this presentation
+    const cachedMetadata = metadataCacheRef.current.get(sanitizedPresentationName);
+    
+    // If we have cached data and this is not a force refresh, use it immediately
+    if (cachedMetadata && !forceRefresh) {
+      setMetadata(cachedMetadata);
+      setIsLoadingMetadata(false);
+      hasLoadedRef.current = true;
+      // Still refresh in background to get latest data
+      loadMetadata(0, maxRetries, true);
+      return;
+    }
+    
+    // Only show loading if we don't have any cached data
+    if (!cachedMetadata) {
+      setIsLoadingMetadata(true);
+    }
     setError(null);
     setRetryAttempt(retryCount);
     
     try {
-      // Sanitize the presentation name to match backend directory creation
-      const sanitizedPresentationName = sanitizeFilename(extractedPresentationName);
-      
       const metadataUrl = constructHtmlPreviewUrl(
         project.sandbox.sandbox_url, 
         `presentations/${sanitizedPresentationName}/metadata.json`
@@ -162,8 +224,6 @@ export function PresentationViewer({
       
       // Add cache-busting parameter to ensure fresh data
       const urlWithCacheBust = `${metadataUrl}?t=${Date.now()}`;
-      
-      console.log(`Loading presentation metadata (attempt ${retryCount + 1}/${maxRetries + 1}):`, urlWithCacheBust);
       
       const response = await fetch(urlWithCacheBust, {
         cache: 'no-cache',
@@ -174,14 +234,18 @@ export function PresentationViewer({
       
       if (response.ok) {
         const data = await response.json();
+        
+        // Cache the metadata
+        metadataCacheRef.current.set(sanitizedPresentationName, data);
+        
         setMetadata(data);
-        console.log('Successfully loaded presentation metadata:', data);
+        hasLoadedRef.current = true;
         setIsLoadingMetadata(false);
         
-        // Clear background retry interval on success
-        if (backgroundRetryInterval) {
-          clearInterval(backgroundRetryInterval);
-          setBackgroundRetryInterval(null);
+        // Clear any pending retry timeout on success
+        if (retryTimeoutRef.current) {
+          clearTimeout(retryTimeoutRef.current);
+          retryTimeoutRef.current = null;
         }
         
         return; // Success, exit early
@@ -191,81 +255,142 @@ export function PresentationViewer({
     } catch (err) {
       console.error(`Error loading metadata (attempt ${retryCount + 1}):`, err);
       
-      // If we haven't reached max retries, try again with exponential backoff
-      if (retryCount < maxRetries) {
-        const delay = Math.min(1000 * Math.pow(2, retryCount), 10000); // Cap at 10 seconds
-        console.log(`Retrying in ${delay}ms...`);
-        
-        setTimeout(() => {
-          loadMetadata(retryCount + 1, maxRetries);
-        }, delay);
-        
-        return; // Don't set error state yet, we're retrying
+      // If we get HTTP 400 or 502, the sandbox might be stopped - try to wake it up
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      if (errorMessage.includes('400') || errorMessage.includes('502') || errorMessage.includes('503')) {
+        // Reset the ensuring flag so ensureSandboxActive can run again
+        isEnsuringSandboxRef.current = false;
+        // Trigger sandbox wake-up
+        ensureSandboxActive();
       }
       
-      // All retries exhausted, set error and start background retry
-      setError('Failed to load presentation metadata after multiple attempts');
-      setIsLoadingMetadata(false);
-      
-      // Start background retry every 10 seconds
-      if (!backgroundRetryInterval) {
-        const interval = setInterval(() => {
-          console.log('Background retry attempt...');
-          loadMetadata(0, 2); // Fewer retries for background attempts
-        }, 10000);
-        setBackgroundRetryInterval(interval);
+      // If we have cached data, don't show loading state during retries
+      if (cachedMetadata) {
+        setIsLoadingMetadata(false);
       }
+      
+      // Calculate delay with exponential backoff, capped at 10 seconds
+      const delay = retryCount < 5 
+        ? Math.min(1000 * Math.pow(2, retryCount), 10000)
+        : 5000;
+      
+      // Keep retrying indefinitely - don't set error state
+      retryTimeoutRef.current = setTimeout(() => {
+        loadMetadata(retryCount + 1, maxRetries, forceRefresh);
+      }, delay);
+      
+      return;
     }
-  };
+  }, [extractedPresentationName, project?.sandbox?.sandbox_url, ensureSandboxActive]);
 
+  // Poll for sandbox URL availability and listen for sandbox-active events
   useEffect(() => {
-    // Clear any existing background retry when dependencies change
-    if (backgroundRetryInterval) {
-      clearInterval(backgroundRetryInterval);
-      setBackgroundRetryInterval(null);
+    // If we have sandbox URL, no need to poll
+    if (project?.sandbox?.sandbox_url) {
+      if (sandboxCheckIntervalRef.current) {
+        clearInterval(sandboxCheckIntervalRef.current);
+        sandboxCheckIntervalRef.current = null;
+      }
+      return;
     }
-    loadMetadata();
-  }, [extractedPresentationName, project?.sandbox?.sandbox_url, toolContent]);
 
-  // Cleanup background retry interval on unmount
-  useEffect(() => {
-    return () => {
-      if (backgroundRetryInterval) {
-        clearInterval(backgroundRetryInterval);
+    // If we have sandbox ID but no URL, ensure sandbox is active
+    if (project?.sandbox?.id && !project?.sandbox?.sandbox_url && extractedPresentationName) {
+      // Ensure sandbox is active first
+      ensureSandboxActive();
+    }
+
+    // Listen for sandbox-active event
+    const handleSandboxActive = (event: CustomEvent) => {
+      if (event.detail?.projectId === project?.id) {
+        // The project prop should update, but we can also trigger a check
+        // by clearing the ensuring flag so we can try again
+        isEnsuringSandboxRef.current = false;
       }
     };
-  }, [backgroundRetryInterval]);
 
-  // Reset scroll state when tool content changes (new tool call)
+    window.addEventListener('sandbox-active', handleSandboxActive as EventListener);
+
+    return () => {
+      window.removeEventListener('sandbox-active', handleSandboxActive as EventListener);
+      if (sandboxCheckIntervalRef.current) {
+        clearInterval(sandboxCheckIntervalRef.current);
+        sandboxCheckIntervalRef.current = null;
+      }
+    };
+  }, [project?.id, project?.sandbox?.id, project?.sandbox?.sandbox_url, extractedPresentationName, ensureSandboxActive]);
+
+  useEffect(() => {
+    // Check if presentation changed
+    const sanitizedName = extractedPresentationName ? sanitizeFilename(extractedPresentationName) : null;
+    const presentationChanged = sanitizedName !== lastPresentationNameRef.current;
+    
+    // Only reset loaded flag if presentation actually changed
+    if (presentationChanged) {
+      hasLoadedRef.current = false;
+      lastPresentationNameRef.current = sanitizedName;
+    }
+    
+    // Clear any existing retry timeout when dependencies change
+    if (retryTimeoutRef.current) {
+      clearTimeout(retryTimeoutRef.current);
+      retryTimeoutRef.current = null;
+    }
+    
+    // Only start loading if we have the required data
+    if (extractedPresentationName && project?.sandbox?.sandbox_url) {
+      loadMetadata();
+    } else if (extractedPresentationName && project?.sandbox?.id && !project?.sandbox?.sandbox_url) {
+      // Sandbox exists but URL not available yet
+      // Only show loading if we don't have cached data for this presentation
+      const hasCachedData = sanitizedName && metadataCacheRef.current.has(sanitizedName);
+      if (!hasCachedData) {
+        setIsLoadingMetadata(true);
+      }
+    } else {
+      setIsLoadingMetadata(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extractedPresentationName, project?.sandbox?.sandbox_url, toolResult?.output]);
+
+  // Cleanup retry timeout and sandbox check interval on unmount
+  useEffect(() => {
+    return () => {
+      if (retryTimeoutRef.current) {
+        clearTimeout(retryTimeoutRef.current);
+      }
+      if (sandboxCheckIntervalRef.current) {
+        clearInterval(sandboxCheckIntervalRef.current);
+      }
+    };
+  }, []);
+
+  // Create a unique key for this tool call to track scroll state
+  const toolCallKey = useMemo(() => {
+    return `${toolCall?.tool_call_id || ''}-${currentSlideNumber || ''}-${extractedPresentationName || ''}`;
+  }, [toolCall?.tool_call_id, currentSlideNumber, extractedPresentationName]);
+
+  // Reset scroll state when tool call changes (new tool call opened)
   useEffect(() => {
     setHasScrolledToCurrentSlide(false);
-  }, [toolContent, currentSlideNumber]);
-
-  // Scroll to current slide when metadata loads or when tool content changes
-  useEffect(() => {
-    if (metadata && currentSlideNumber && !hasScrolledToCurrentSlide) {
-      // Wait longer for memoized components to render
-      scrollToCurrentSlide(800);
-      setHasScrolledToCurrentSlide(true);
-    }
-  }, [metadata, currentSlideNumber, hasScrolledToCurrentSlide]);
+  }, [toolCallKey]);
 
   const slides = metadata ? Object.entries(metadata.slides)
       .map(([num, slide]) => ({ number: parseInt(num), ...slide }))
     .sort((a, b) => a.number - b.number) : [];
 
-  // Additional effect to scroll when slides are actually rendered
+  // Scroll to current slide when metadata loads or when tool content changes
   useEffect(() => {
-    if (slides.length > 0 && currentSlideNumber && metadata && !hasScrolledToCurrentSlide) {
-      // Extra delay to ensure DOM is fully rendered
+    if (metadata && currentSlideNumber && !hasScrolledToCurrentSlide && slides.length > 0) {
+      // Wait for DOM to be ready, then scroll
       const timer = setTimeout(() => {
         scrollToCurrentSlide(100);
         setHasScrolledToCurrentSlide(true);
-      }, 1000);
+      }, 300);
 
       return () => clearTimeout(timer);
     }
-  }, [slides.length, currentSlideNumber, metadata, hasScrolledToCurrentSlide]);
+  }, [metadata, currentSlideNumber, hasScrolledToCurrentSlide, slides.length]);
 
   // Scroll-based slide detection with proper edge handling
   useEffect(() => {
@@ -373,6 +498,10 @@ export function PresentationViewer({
 
 
   const handleDownload = async (setIsDownloading: (isDownloading: boolean) => void, format: DownloadFormat) => {
+    if (isDownloadRestricted) {
+      openUpgradeModal();
+      return;
+    }
     
     if (!project?.sandbox?.sandbox_url || !extractedPresentationName) return;
 
@@ -501,7 +630,7 @@ export function PresentationViewer({
 
 
       <CardContent className="p-0 h-full flex-1 overflow-hidden relative">
-        {(isStreaming || (isLoadingMetadata && !metadata)) ? (
+        {(isStreaming || isLoadingMetadata || (!metadata && !toolExecutionError)) ? (
           <LoadingState
             icon={Presentation}
             iconColor="text-blue-500 dark:text-blue-400"
@@ -510,56 +639,24 @@ export function PresentationViewer({
             filePath={retryAttempt > 0 ? `Retrying... (attempt ${retryAttempt + 1})` : "Loading slides..."}
             showProgress={true}
           />
-        ) : error || toolExecutionError || !metadata ? (
+        ) : toolExecutionError ? (
           <div className="flex flex-col items-center justify-center h-full py-12 px-6 bg-gradient-to-b from-white to-zinc-50 dark:from-zinc-950 dark:to-zinc-900">
             <div className="w-20 h-20 rounded-full flex items-center justify-center mb-6 bg-gradient-to-b from-rose-100 to-rose-50 shadow-inner dark:from-rose-800/40 dark:to-rose-900/60">
               <AlertTriangle className="h-10 w-10 text-rose-400 dark:text-rose-600" />
             </div>
             <h3 className="text-xl font-semibold mb-2 text-zinc-900 dark:text-zinc-100">
-              {toolExecutionError ? 'Tool Execution Error' : (error || 'Failed to load presentation')}
+              Tool Execution Error
             </h3>
             <p className="text-sm text-zinc-500 dark:text-zinc-400 text-center max-w-md mb-4">
-              {toolExecutionError ? 'The presentation tool encountered an error during execution:' : 
-               (error || 'There was an error loading the presentation. Please try again.')}
+              The presentation tool encountered an error during execution:
             </p>
-            {retryAttempt > 0 && !toolExecutionError && (
-              <p className="text-xs text-zinc-400 dark:text-zinc-500 mb-4">
-                Attempted {retryAttempt + 1} times
-              </p>
-            )}
-            {backgroundRetryInterval && !toolExecutionError && (
-              <p className="text-xs text-blue-500 dark:text-blue-400 mb-4 flex items-center gap-1">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                Retrying in background...
-              </p>
-            )}
-            {!toolExecutionError && error && (
-              <Button 
-                onClick={() => loadMetadata()} 
-                variant="outline" 
-                size="sm"
-                disabled={isLoadingMetadata}
-                className="mb-4"
-              >
-                {isLoadingMetadata ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Retrying...
-                  </>
-                ) : (
-                  'Try Again'
-                )}
-              </Button>
-            )}
-            {toolExecutionError && (
-              <div className="w-full max-w-2xl">
-                <CodeBlockCode 
-                  code={toolExecutionError} 
-                  language="text"
-                  className="text-xs bg-zinc-100 dark:bg-zinc-800 p-3 rounded-md border"
-                />
-              </div>
-            )}
+            <div className="w-full max-w-2xl">
+              <CodeBlockCode 
+                code={toolExecutionError} 
+                language="text"
+                className="text-xs bg-zinc-100 dark:bg-zinc-800 p-3 rounded-md border"
+              />
+            </div>
           </div>
         ) : slides.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full py-12 px-6 bg-gradient-to-b from-white to-zinc-50 dark:from-zinc-950 dark:to-zinc-900">
@@ -577,18 +674,19 @@ export function PresentationViewer({
           <ScrollArea className="h-full">
             <div className="space-y-4 p-4">
               {slides.map((slide) => (
-                <PresentationSlideCard
-                  key={slide.number} 
-                  slide={slide}
-                  project={project}
-                  onFullScreenClick={(slideNumber) => {
-                    if (openPresentation && project?.sandbox?.sandbox_url && extractedPresentationName) {
-                      openPresentation(extractedPresentationName, project.sandbox.sandbox_url, slideNumber);
-                    }
-                  }}
-                  className={currentSlideNumber === slide.number ? 'ring-2 ring-blue-500/20 shadow-md' : ''}
-                  refreshTimestamp={metadata?.updated_at ? new Date(metadata.updated_at).getTime() : undefined}
-                />
+                <div key={slide.number} id={`slide-${slide.number}`}>
+                  <PresentationSlideCard
+                    slide={slide}
+                    project={project}
+                    onFullScreenClick={(slideNumber) => {
+                      if (openPresentation && project?.sandbox?.sandbox_url && extractedPresentationName) {
+                        openPresentation(extractedPresentationName, project.sandbox.sandbox_url, slideNumber);
+                      }
+                    }}
+                    className={currentSlideNumber === slide.number ? 'ring-2 ring-blue-500/20 shadow-md' : ''}
+                    refreshTimestamp={metadata?.updated_at ? new Date(metadata.updated_at).getTime() : undefined}
+                  />
+                </div>
               ))}
             </div>
           </ScrollArea>

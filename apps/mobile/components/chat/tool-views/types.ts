@@ -2,21 +2,34 @@
  * Tool View Types
  * 
  * Type definitions for the tool view system
+ * Matches frontend structure for consistency
  */
 
 import React from 'react';
 import type { UnifiedMessage } from '@/api/types';
-import type { ParsedToolData } from '@/lib/utils/tool-parser';
+import type { ToolCallData, ToolResultData } from '@/lib/utils/tool-data-extractor';
 
 export interface ToolViewProps {
-  /** Parsed tool execution data */
-  toolData: ParsedToolData;
+  /** Structured tool call data from metadata */
+  toolCall: ToolCallData;
   
-  /** Assistant message that triggered the tool */
-  assistantMessage: UnifiedMessage | null;
+  /** Structured tool result data from metadata */
+  toolResult?: ToolResultData;
   
-  /** Tool result message */
-  toolMessage: UnifiedMessage;
+  /** Assistant message (optional, for some views that need full message context) */
+  assistantMessage?: UnifiedMessage | null;
+  
+  /** Tool message (optional, for some views that need full message context) */
+  toolMessage?: UnifiedMessage;
+  
+  /** Assistant message timestamp */
+  assistantTimestamp?: string;
+  
+  /** Tool message timestamp */
+  toolTimestamp?: string;
+  
+  /** Whether tool execution was successful */
+  isSuccess?: boolean;
   
   /** Whether tool is currently executing */
   isStreaming?: boolean;
@@ -33,6 +46,15 @@ export interface ToolViewProps {
   
   /** Total number of tool calls (for determining if this is the latest) */
   totalCalls?: number;
+  
+  /** Optional file click handler */
+  onFileClick?: (filePath: string) => void;
+  
+  /** Optional thread ID */
+  threadId?: string;
+  
+  /** Handler to auto-fill chat input with a prompt (for follow-up prompts/answers) */
+  onPromptFill?: (prompt: string) => void;
 }
 
 export interface ToolViewComponent {

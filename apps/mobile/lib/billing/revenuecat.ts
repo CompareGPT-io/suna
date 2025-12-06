@@ -35,6 +35,46 @@ export interface RevenueCatSubscriptionInfo {
 }
 
 let isConfigured = false;
+let initializationPromise: Promise<void> | null = null;
+let customerInfoListenerAdded = false;
+let lastSetEmail: string | null = null;
+let lastSetUserId: string | null = null;
+let currentInitializationParams: { userId: string; email?: string; canTrack: boolean } | null = null;
+
+async function isRevenueCatAlreadyConfigured(): Promise<boolean> {
+  try {
+    // Try to get customer info - if this succeeds, RevenueCat is already configured
+    await Purchases.getCustomerInfo();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function logoutRevenueCat(): Promise<void> {
+  try {
+    console.log('🚪 Logging out from RevenueCat...');
+    const customerInfo = await Purchases.getCustomerInfo();
+    const wasAnonymous = customerInfo.originalAppUserId.startsWith('$RCAnonymousID:');
+    await Purchases.logOut();
+    isConfigured = false;
+    initializationPromise = null;
+    customerInfoListenerAdded = false;
+    lastSetEmail = null;
+    lastSetUserId = null;
+    currentInitializationParams = null;
+    console.log('✅ RevenueCat logout successful');
+    console.log(`🔓 ${wasAnonymous ? 'Anonymous' : 'User'} subscription detached from device`);
+  } catch (error) {
+    console.error('❌ Error logging out from RevenueCat:', error);
+    isConfigured = false;
+    initializationPromise = null;
+    customerInfoListenerAdded = false;
+    lastSetEmail = null;
+    lastSetUserId = null;
+    currentInitializationParams = null;
+  }
+}
 
 export async function setRevenueCatAttributes(email?: string, displayName?: string, phoneNumber?: string): Promise<void> {
   try {
@@ -53,20 +93,69 @@ export async function setRevenueCatAttributes(email?: string, displayName?: stri
 }
 
 export async function initializeRevenueCat(userId: string, email?: string, canTrack: boolean = false): Promise<void> {
-  if (isConfigured) {
-    console.log('🔄 RevenueCat already configured, updating user...');
-    try {
-      const { customerInfo } = await Purchases.logIn(userId);
-      if (email && canTrack) {
-        console.log('📧 Setting email for existing RevenueCat customer:', email);
-        await Purchases.setEmail(email);
-        console.log('✅ Email set successfully:', email);
-      }
-      return;
-    } catch (error) {
-      console.error('❌ Error logging in to RevenueCat:', error);
-      throw error;
+  // Check if we're already initializing with the same parameters
+  if (currentInitializationParams && 
+      currentInitializationParams.userId === userId &&
+      currentInitializationParams.email === email &&
+      currentInitializationParams.canTrack === canTrack) {
+    // Same initialization already in progress, wait for it
+    if (initializationPromise) {
+      await initializationPromise;
     }
+    return;
+  }
+
+  // If already configured, just update email if needed and return
+  if (isConfigured || (await isRevenueCatAlreadyConfigured())) {
+    isConfigured = true;
+    
+    // Update email if provided, tracking is enabled, and email actually changed
+    if (email && canTrack && email !== lastSetEmail) {
+      try {
+        await Purchases.setEmail(email);
+        console.log('✅ Email updated:', email);
+        lastSetEmail = email;
+      } catch (emailError) {
+        console.warn('⚠️ Could not update email:', emailError);
+      }
+    }
+    
+    // Add listener if tracking is enabled and listener hasn't been added yet
+    if (canTrack && !customerInfoListenerAdded) {
+      Purchases.addCustomerInfoUpdateListener((customerInfo) => {
+        console.log('📱 Customer info updated:', customerInfo);
+        notifyBackendOfPurchase(customerInfo);
+      });
+      customerInfoListenerAdded = true;
+      console.log('✅ Customer info update listener added');
+    }
+    
+    // Update user ID if it changed
+    if (userId !== lastSetUserId) {
+      try {
+        const currentInfo = await Purchases.getCustomerInfo();
+        if (currentInfo.originalAppUserId !== userId) {
+          console.log('🔄 User ID changed, logging in with new ID...');
+          await Purchases.logIn(userId);
+          console.log('✅ User ID updated successfully');
+          lastSetUserId = userId;
+        } else {
+          // User ID matches, just track it
+          lastSetUserId = userId;
+        }
+      } catch (error) {
+        console.warn('⚠️ Could not update user ID:', error);
+      }
+    }
+    
+    return;
+  }
+
+  // If initialization is in progress, wait for it to complete
+  if (initializationPromise) {
+    console.log('⏳ RevenueCat initialization already in progress, waiting...');
+    await initializationPromise;
+    return;
   }
 
   const apiKey = Platform.OS === 'ios' ? REVENUECAT_API_KEY_IOS : REVENUECAT_API_KEY_ANDROID;
@@ -75,6 +164,11 @@ export async function initializeRevenueCat(userId: string, email?: string, canTr
     throw new Error('RevenueCat API key not configured');
   }
 
+  // Track current initialization parameters
+  currentInitializationParams = { userId, email, canTrack };
+  
+  // Create a promise that will be shared by concurrent calls
+  initializationPromise = (async () => {
   try {
     console.log('🚀 Initializing RevenueCat...');
     console.log('👤 User ID:', userId);
@@ -94,6 +188,7 @@ export async function initializeRevenueCat(userId: string, email?: string, canTr
       try {
         await Purchases.setEmail(email);
         console.log('✅ Email set successfully:', email);
+        lastSetEmail = email;
       } catch (emailError) {
         console.error('❌ Error setting email:', emailError);
       }
@@ -103,21 +198,35 @@ export async function initializeRevenueCat(userId: string, email?: string, canTr
       console.warn('⚠️ No email provided to RevenueCat');
     }
     
-    if (canTrack) {
+      if (canTrack && !customerInfoListenerAdded) {
       Purchases.addCustomerInfoUpdateListener((customerInfo) => {
         console.log('📱 Customer info updated:', customerInfo);
         notifyBackendOfPurchase(customerInfo);
       });
+        customerInfoListenerAdded = true;
+        console.log('✅ Customer info update listener added');
+      } else if (!canTrack) {
+        console.log('⚠️ Analytics listener not added (tracking disabled)');
     } else {
-      console.log('⚠️ Analytics listener not added (tracking disabled)');
+        console.log('ℹ️ Customer info listener already added');
     }
 
     isConfigured = true;
+    lastSetUserId = userId;
+    currentInitializationParams = null;
     console.log('✅ RevenueCat initialized successfully');
+    console.log('🔒 SECURITY: Subscription is now locked to this account');
   } catch (error) {
     console.error('❌ Error initializing RevenueCat:', error);
+      isConfigured = false;
+      initializationPromise = null;
+      currentInitializationParams = null;
     throw error;
   }
+  })();
+
+  await initializationPromise;
+  currentInitializationParams = null;
 }
 
 export async function getOfferings(forceRefresh: boolean = false): Promise<PurchasesOffering | null> {
@@ -150,6 +259,7 @@ export async function getOfferings(forceRefresh: boolean = false): Promise<Purch
     if (offerings.current) {
       console.log('✅ Current offering:', offerings.current.identifier);
       console.log('📦 Available packages:', offerings.current.availablePackages.map(p => p.identifier).join(', '));
+      console.log('📦 Available product IDs:', offerings.current.availablePackages.map(p => p.product.identifier).join(', '));
       return offerings.current;
     }
     
@@ -203,9 +313,59 @@ export async function getOfferingById(offeringId: string, forceRefresh: boolean 
   }
 }
 
-export async function purchasePackage(pkg: PurchasesPackage, email?: string): Promise<CustomerInfo> {
+export async function purchasePackage(
+  pkg: PurchasesPackage, 
+  email?: string, 
+  expectedUserId?: string,
+  onSyncComplete?: (response: SyncResponse) => void | Promise<void>
+): Promise<CustomerInfo> {
   try {
     console.log('💳 Purchasing package:', pkg.identifier);
+    
+    // CRITICAL: Verify RevenueCat is linked to the correct user before purchase
+    let currentCustomerInfo = await Purchases.getCustomerInfo();
+    let rcUserId = currentCustomerInfo.originalAppUserId;
+    
+    console.log('🔐 RevenueCat User ID:', rcUserId);
+    console.log('🔐 Expected User ID:', expectedUserId);
+    
+    // If RevenueCat is anonymous or mismatched, try to fix it
+    const isAnonymous = rcUserId.startsWith('$RCAnonymousID:');
+    const isMismatched = expectedUserId && rcUserId !== expectedUserId;
+    
+    if ((isAnonymous || isMismatched) && expectedUserId) {
+      console.log('🔄 RevenueCat session mismatch - attempting to fix...');
+      try {
+        // Try to log in with the correct user ID
+        const loginResult = await Purchases.logIn(expectedUserId);
+        currentCustomerInfo = loginResult.customerInfo;
+        rcUserId = currentCustomerInfo.originalAppUserId;
+        console.log('✅ RevenueCat session fixed, new user ID:', rcUserId);
+        
+        // Check if this Apple ID already has an active subscription
+    const hasActiveSubscription = 
+      Object.keys(currentCustomerInfo.entitlements.active).length > 0 ||
+      currentCustomerInfo.activeSubscriptions.length > 0;
+
+        if (hasActiveSubscription) {
+          console.log('⚠️ This Apple ID already has an active subscription on another account');
+          const error: any = new Error('You are already subscribed with a different account.');
+          error.code = 'ALREADY_SUBSCRIBED_DIFFERENT_ACCOUNT';
+          error.userCancelled = false;
+          throw error;
+        }
+      } catch (loginError: any) {
+        // If login failed and it's not the "already subscribed" error, throw session error
+        if (loginError.code === 'ALREADY_SUBSCRIBED_DIFFERENT_ACCOUNT') {
+          throw loginError;
+        }
+        console.error('❌ Failed to fix RevenueCat session:', loginError);
+        const error: any = new Error('Unable to link your account. Please restart the app and try again.');
+        error.code = 'SESSION_FIX_FAILED';
+      error.userCancelled = false;
+      throw error;
+    }
+    }
     
     if (email) {
       console.log('📧 Ensuring email is set before purchase:', email);
@@ -217,48 +377,49 @@ export async function purchasePackage(pkg: PurchasesPackage, email?: string): Pr
       }
     }
     
-    const { customerInfo } = await Purchases.purchasePackage(pkg);
+    let customerInfo: CustomerInfo;
+    try {
+      const result = await Purchases.purchasePackage(pkg);
+      customerInfo = result.customerInfo;
+    } catch (purchaseError: any) {
+      // RevenueCat logs purchase cancellations as errors internally, but they're not real errors
+      // Check for user cancellation using multiple possible indicators
+      const isUserCancelled = 
+        purchaseError.userCancelled === true ||
+        purchaseError.code === 'PURCHASE_CANCELLED' ||
+        purchaseError.code === 'USER_CANCELLED' ||
+        purchaseError.code === 'PURCHASES_ERROR' && purchaseError.underlyingErrorMessage?.includes('cancelled') ||
+        (purchaseError.message && purchaseError.message.toLowerCase().includes('cancelled')) ||
+        (purchaseError.underlyingErrorMessage && purchaseError.underlyingErrorMessage.toLowerCase().includes('cancelled'));
+
+      if (isUserCancelled) {
+        // User cancellation is expected behavior - create a clean error without stack trace issues
+        console.log('🚫 User cancelled purchase');
+        const cancelledError: any = Error('Purchase was cancelled by user');
+        cancelledError.userCancelled = true;
+        cancelledError.code = 'USER_CANCELLED';
+        cancelledError.name = 'PurchaseCancelledError';
+        // Prevent stack trace issues by not including the original error
+        throw cancelledError;
+      }
+      // Re-throw other errors as-is
+      throw purchaseError;
+    }
     
     console.log('✅ Purchase successful');
     console.log('📊 Customer Info - Original App User ID:', customerInfo.originalAppUserId);
     
-    await notifyBackendOfPurchase(customerInfo);
+    await notifyBackendOfPurchase(customerInfo, onSyncComplete);
     
     return customerInfo;
   } catch (error: any) {
-    if (error.userCancelled) {
+    // Final error handling - check again in case error was re-thrown
+    if (error.userCancelled || error.code === 'USER_CANCELLED') {
       console.log('🚫 User cancelled purchase');
+      // Don't log as error - it's expected behavior
     } else {
       console.error('❌ Purchase error:', error);
     }
-    throw error;
-  }
-}
-
-export async function restorePurchases(email?: string): Promise<CustomerInfo> {
-  try {
-    console.log('🔄 Restoring purchases...');
-    if (email) {
-      console.log('📧 Setting email before restore:', email);
-      try {
-        await Purchases.setEmail(email);
-        console.log('✅ Email set successfully');
-      } catch (emailError) {
-        console.warn('⚠️ Could not set email before restore:', emailError);
-      }
-    }
-    
-    const customerInfo = await Purchases.restorePurchases();
-    
-    console.log('✅ Purchases restored');
-    console.log('📊 Active subscriptions:', customerInfo.activeSubscriptions);
-    console.log('📊 Active entitlements:', Object.keys(customerInfo.entitlements.active));
-    
-    await notifyBackendOfPurchase(customerInfo);
-    
-    return customerInfo;
-  } catch (error) {
-    console.error('❌ Error restoring purchases:', error);
     throw error;
   }
 }
@@ -298,7 +459,18 @@ export function getSubscriptionInfo(customerInfo: CustomerInfo): RevenueCatSubsc
   };
 }
 
-async function notifyBackendOfPurchase(customerInfo: CustomerInfo): Promise<void> {
+export interface SyncResponse {
+  status: 'pending_webhook' | 'synced' | 'already_synced' | 'no_active_subscription' | 'unknown_product' | 'processing';
+  message?: string;
+  product_id?: string;
+  tier?: string;
+  credits_granted?: number;
+}
+
+async function notifyBackendOfPurchase(
+  customerInfo: CustomerInfo,
+  onSyncComplete?: (response: SyncResponse) => void | Promise<void>
+): Promise<SyncResponse | null> {
   try {
     console.log('📤 Notifying backend of purchase...');
     
@@ -321,12 +493,39 @@ async function notifyBackendOfPurchase(customerInfo: CustomerInfo): Promise<void
     });
 
     if (!response.ok) {
-      console.warn('⚠️ Backend notification failed:', response.status);
+      const errorText = await response.text();
+      console.warn(`⚠️ Backend notification failed: ${response.status} - ${errorText}`);
+      return null;
+    }
+
+    const result = await response.json() as SyncResponse;
+    console.log('📊 Sync response:', JSON.stringify(result, null, 2));
+
+    if (result.status === 'pending_webhook') {
+      console.log('ℹ️ New subscription detected - processing via webhook');
+      console.log('📡 Subscription will be activated within 30 seconds once validated');
+      console.log(`📦 Product: ${result.product_id}, Tier: ${result.tier}`);
+    } else if (result.status === 'synced') {
+      console.log('✅ Subscription synced successfully');
+      console.log(`📦 Tier: ${result.tier}, Product: ${result.product_id}`);
+    } else if (result.status === 'already_synced') {
+      console.log('✅ Subscription already synced');
+      console.log(`📦 Tier: ${result.tier}, Product: ${result.product_id}`);
+    } else if (result.status === 'no_active_subscription') {
+      console.log('ℹ️ No active subscription found in customer info');
     } else {
       console.log('✅ Backend notified successfully');
     }
+
+    // Call callback if provided (for cache invalidation, polling, etc.)
+    if (onSyncComplete) {
+      await onSyncComplete(result);
+    }
+
+    return result;
   } catch (error) {
     console.error('❌ Error notifying backend:', error);
+    return null;
   }
 }
 

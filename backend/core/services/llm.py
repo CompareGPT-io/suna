@@ -7,6 +7,7 @@ using LiteLLM with simplified error handling and clean parameter management.
 
 from typing import Union, Dict, Any, Optional, AsyncGenerator, List
 import os
+import json
 import asyncio
 import litellm
 from litellm.router import Router
@@ -17,11 +18,18 @@ from core.utils.config import config
 from core.agentpress.error_processor import ErrorProcessor
 import structlog
 from fastapi import HTTPException
+from pathlib import Path
+from datetime import datetime, timezone
+
 # Configure LiteLLM
 os.environ['LITELLM_LOG'] = 'ERROR'  # Reduce logging to avoid model mapping errors
 litellm.set_verbose = False  # Disable verbose logging to prevent cost lookup errors
 litellm.modify_params = True
 litellm.drop_params = True
+
+# CRITICAL: Disable all LiteLLM internal retries to prevent infinite loops on 400 errors
+# We handle retries at our own layer (auto-continue) with proper error checking
+litellm.num_retries = 0
 
 # Disable cost tracking for unknown models to prevent mapping errors
 litellm.suppress_debug_info = True
@@ -30,9 +38,6 @@ litellm.suppress_debug_info = True
 # import logging
 # litellm_logger = logging.getLogger("LiteLLM")
 # litellm_logger.setLevel(logging.DEBUG)
-
-# Constants
-MAX_RETRIES = 3
 provider_router = None
 
 
@@ -130,6 +135,11 @@ def setup_provider_router(openai_compatible_api_key: str = None, openai_compatib
         }
     ]
     
+
+    
+    # Context window fallbacks: When context window is exceeded, fallback to models with larger context windows
+    # Order: Smaller context models -> Larger context models
+    # Note: All Bedrock models here have 1M context, but this allows LiteLLM to handle the error gracefully
     context_window_fallbacks = [
         # Haiku 4.5 (200k) -> Sonnet 4 (1M) -> Sonnet 4.5 (1M)
         {
@@ -152,11 +162,19 @@ def setup_provider_router(openai_compatible_api_key: str = None, openai_compatib
         }
     ]
     
+    # Configure Router with specific retry settings:
+    # - num_retries=0: Disable router-level retries - we handle errors at our layer
+    # - fallbacks: ONLY for rate limits and overloaded errors, NOT for 400 errors
+    # - context_window_fallbacks: Automatically fallback to models with larger context windows when context is exceeded
+    # CRITICAL: 400 Bad Request errors must NOT retry or fallback - they're permanent failures
+    # EXCEPTION: ContextWindowExceededError is a special case where fallback to larger context models is appropriate
     provider_router = Router(
         model_list=model_list,
-        retry_after=15,
+        num_retries=0,  # CRITICAL: Disable all router-level retries to prevent infinite loops
         fallbacks=fallbacks,
         context_window_fallbacks=context_window_fallbacks,  # Handle context window exceeded errors
+        # Only use fallbacks for rate limits (429) and server errors (5xx), NOT client errors (4xx)
+        # context_window_fallbacks are separate and only triggered by context length issues
     )
     
     # logger.info(f"Configured LiteLLM Router with {len(fallbacks)} Bedrock-only fallback rules")
@@ -251,7 +269,6 @@ async def get_user_api_keys(user_id: str = None) -> str:
             detail="Failed to retrieve user API keys"
         )
 
-
 async def make_llm_api_call(
     messages: List[Dict[str, Any]],
     model_name: str,
@@ -268,37 +285,27 @@ async def make_llm_api_call(
     headers: Optional[Dict[str, str]] = None,
     extra_headers: Optional[Dict[str, str]] = None,
     user_id: Optional[str] = None,  # New optional parameter for user API keys
+    stop: Optional[List[str]] = None,
 ) -> Union[Dict[str, Any], AsyncGenerator, ModelResponse]:
     """Make an API call to a language model using LiteLLM.
-
-    This function supports two modes:
-    1. Environment variables (default): Uses API keys from .env file
-    2. User stored keys: If user_id is provided, uses the user's stored API keys
-
+    
     Args:
-        messages: List of messages for the conversation
-        model_name: Name of the LLM model to use
-        response_format: Response format specification
-        temperature: Temperature for response generation
+        messages: List of message dictionaries
+        model_name: Name of the model to use
+        response_format: Optional response format specification
+        temperature: Temperature for sampling (0-1)
         max_tokens: Maximum tokens to generate
-        tools: List of tools available to the model
-        tool_choice: How to choose tools
-        api_key: Direct API key (overrides user keys if provided)
-        api_base: Direct API base URL (overrides user keys if provided)
+        tools: Optional list of tool definitions
+        tool_choice: Tool choice strategy ("auto", "required", "none")
+        api_key: Optional API key override
+        api_base: Optional API base URL override
         stream: Whether to stream the response
-        top_p: Top-p sampling parameter
-        model_id: Specific model ID to use
-        headers: Additional headers
-        extra_headers: Extra headers for the request
-        user_id: Optional user ID to use stored API keys instead of env vars
-
-    Returns:
-        LLM response (dict, async generator, or ModelResponse)
-
-    Raises:
-        LLMError: If API key retrieval or LLM call fails
+        top_p: Optional top_p for sampling
+        model_id: Optional model ID for tracking
+        headers: Optional headers to send with request
+        extra_headers: Optional extra headers to send with request
+        stop: Optional list of stop sequences
     """
-    """Make an API call to a language model using LiteLLM."""
     logger.info(f"Making LLM API call to model: {model_name} with {len(messages)} messages")
 
     # Prepare parameters using centralized model configuration
@@ -331,7 +338,8 @@ async def make_llm_api_call(
         "stream": stream,
         "user_id": user_id,
         "api_key": api_key,
-        "api_base": api_base
+        "api_base": api_base,
+        "stop": stop
     }
     
     # Only add headers if they are provided (not None)
@@ -342,7 +350,12 @@ async def make_llm_api_call(
    
     params = model_manager.get_litellm_params(resolved_model_name, **override_params)
     
-    logger.debug(f"Parameters from model_manager.get_litellm_params: {params}")
+    # Ensure stop sequences are in final params
+    if stop is not None:
+        params["stop"] = stop
+        logger.info(f"🛑 Stop sequences configured: {stop}")
+    else:
+        params.pop("stop", None)
     
     if model_id:
         params["model_id"] = model_id
@@ -350,37 +363,43 @@ async def make_llm_api_call(
     if stream:
         params["stream_options"] = {"include_usage": True}
     
-    # Apply additional configurations that aren't in the model config yet
+    # Apply additional configurations
     _configure_openai_compatible(params, model_name, api_key, api_base)
     _add_tools_config(params, tools, tool_choice)
     
+    # Final safeguard: Re-apply stop sequences
+    if stop is not None:
+        params["stop"] = stop
+    
     try:
-        # Log the complete parameters being sent to LiteLLM
-        logger.debug(f"Calling LiteLLM acompletion for {resolved_model_name}")
-        logger.debug(f"Complete LiteLLM parameters: {params}")
-
-        # # Save parameters to txt file for debugging
-        import json
-        import os
-        from datetime import datetime
-
-        debug_dir = "debug_logs"
-        os.makedirs(debug_dir, exist_ok=True)
-
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        filename = f"{debug_dir}/llm_params_{timestamp}.txt"
-
-        with open(filename, 'w') as f:
-            f.write(f"Timestamp: {datetime.now().isoformat()}\n")
-            f.write(f"User ID: {user_id}\n")
-            f.write(f"API Key: {api_key}\n")
-            f.write(f"API Base: {api_base}\n")
-            f.write(f"Model Name: {model_name}\n")
-            f.write(f"Resolved Model Name: {resolved_model_name}\n")
-            f.write(f"Parameters:\n{json.dumps(params, indent=2, default=str)}\n")
-
-        logger.debug(f"LiteLLM parameters saved to: {filename}")
-
+        # Save debug input if enabled via config
+        if config and config.DEBUG_SAVE_LLM_IO:
+            try:
+                debug_dir = Path("debug_streams")
+                debug_dir.mkdir(exist_ok=True)
+                timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+                debug_file = debug_dir / f"input_{timestamp}.json"
+        
+                # Save the exact params going to LiteLLM
+                debug_data = {
+                    "timestamp": timestamp,
+                    "model": params.get("model"),
+                    "messages": params.get("messages"),
+                    "temperature": params.get("temperature"),
+                    "max_tokens": params.get("max_tokens"),
+                    "stop": params.get("stop"),
+                    "stream": params.get("stream"),
+                    "tools": params.get("tools"),
+                    "tool_choice": params.get("tool_choice"),
+                }
+                
+                with open(debug_file, 'w', encoding='utf-8') as f:
+                    json.dump(debug_data, f, indent=2, ensure_ascii=False)
+                    
+                logger.info(f"📁 Saved LLM input to: {debug_file}")
+            except Exception as e:
+                logger.warning(f"⚠️ Error saving debug input: {e}")
+        
         response = await provider_router.acompletion(**params)
 
         # For streaming responses, we need to handle errors that occur during iteration

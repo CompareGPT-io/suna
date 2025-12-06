@@ -20,9 +20,11 @@ import {
 
 import { useFileContent, useImageContent } from '@/hooks/files';
 import { useAuth } from '@/components/AuthProvider';
-import { Project } from '@/lib/api/projects';
+import { useDownloadRestriction } from '@/hooks/billing';
+import { Project } from '@/lib/api/threads';
 import { PresentationSlidePreview } from '@/components/thread/tool-views/presentation-tools/PresentationSlidePreview';
 import { usePresentationViewerStore } from '@/stores/presentation-viewer-store';
+import { constructHtmlPreviewUrl } from '@/lib/utils/url';
 
 // Define basic file types
 export type FileType =
@@ -218,6 +220,11 @@ export function FileAttachment({
     // Authentication 
     const { session } = useAuth();
     const { openPresentation } = usePresentationViewerStore();
+    
+    // Download restriction for free tier users
+    const { isRestricted: isDownloadRestricted, openUpgradeModal } = useDownloadRestriction({
+        featureName: 'files',
+    });
 
     // Simplified state management
     const [hasError, setHasError] = React.useState(false);
@@ -240,6 +247,12 @@ export function FileAttachment({
     // Display flags
     const isImage = fileType === 'image';
     const isHtmlOrMd = extension === 'html' || extension === 'htm' || extension === 'md' || extension === 'markdown';
+    const isHtml = extension === 'html' || extension === 'htm';
+    
+    // For HTML files, construct the proper preview URL using sandbox URL instead of API endpoint
+    const htmlPreviewUrl = isHtml && project?.sandbox?.sandbox_url
+        ? constructHtmlPreviewUrl(project.sandbox.sandbox_url, filepath)
+        : undefined;
     const isCsv = extension === 'csv' || extension === 'tsv';
     const isXlsx = extension === 'xlsx' || extension === 'xls';
     const isPdf = extension === 'pdf';
@@ -255,7 +268,8 @@ export function FileAttachment({
     const {
         data: fileContent,
         isLoading: fileContentLoading,
-        error: fileContentError
+        error: fileContentError,
+        failureCount: fileRetryAttempt
     } = useFileContent(
         shouldLoadContent ? sandboxId : undefined,
         shouldLoadContent ? filepath : undefined
@@ -265,7 +279,8 @@ export function FileAttachment({
     const {
         data: imageUrl,
         isLoading: imageLoading,
-        error: imageError
+        error: imageError,
+        failureCount: imageRetryAttempt
     } = useImageContent(
         isImage && showPreview && sandboxId ? sandboxId : undefined,
         isImage && showPreview ? filepath : undefined
@@ -303,10 +318,13 @@ export function FileAttachment({
         );
     };
 
-    // Set error state based on query errors
+    // Set error state based on query errors - but only after retries exhausted
     React.useEffect(() => {
         const anyError = fileContentError || imageError || pdfError || xlsxError;
-        if (anyError) {
+        const isStillRetrying = imageRetryAttempt < 15 || fileRetryAttempt < 15;
+        
+        if (anyError && !isStillRetrying) {
+            // Only show error after retries exhausted
             // Check if it's a sandbox deleted error
             if (isSandboxDeletedError(anyError)) {
                 setIsSandboxDeleted(true);
@@ -315,31 +333,51 @@ export function FileAttachment({
                 setHasError(true);
                 setIsSandboxDeleted(false);
             }
+        } else if (!anyError) {
+            // Clear error state if no error
+            setHasError(false);
+            setIsSandboxDeleted(false);
         }
-    }, [fileContentError, imageError, pdfError, xlsxError]);
+    }, [fileContentError, imageError, pdfError, xlsxError, imageRetryAttempt, fileRetryAttempt]);
 
     // Reset image loaded state when URL changes
     React.useEffect(() => {
         setImageLoaded(false);
     }, [imageUrl, localPreviewUrl, filepath]);
 
-    // Parse XLSX to get sheet names when blob URL is available
+    // Parse XLSX/XLS to get sheet names when blob URL is available
     React.useEffect(() => {
         if (isXlsx && xlsxBlobUrl && shouldShowPreview) {
             const parseSheetNames = async () => {
                 try {
-                    // Import XLSX dynamically to avoid bundle size issues
-                    const XLSX = await import('xlsx');
-
-                    // Convert blob URL to binary data
+                    // Convert blob URL to array buffer to detect format
                     const response = await fetch(xlsxBlobUrl);
                     const arrayBuffer = await response.arrayBuffer();
-
-                    // Read workbook
-                    const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-                    setXlsxSheetNames(workbook.SheetNames);
+                    const view = new Uint8Array(arrayBuffer);
+                    
+                    // Detect format: XLSX starts with PK (0x50 0x4B), XLS starts with D0 CF 11 E0
+                    const isXlsxFormat = view.length >= 4 && view[0] === 0x50 && view[1] === 0x4B;
+                    const isXlsFormat = view.length >= 8 && view[0] === 0xD0 && view[1] === 0xCF;
+                    
+                    if (isXlsxFormat) {
+                        // Use read-excel-file for XLSX
+                        const { readSheetNames } = await import('read-excel-file');
+                        const blob = new Blob([arrayBuffer], { 
+                            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
+                        });
+                        const names = await readSheetNames(blob);
+                        setXlsxSheetNames(names);
+                    } else if (isXlsFormat) {
+                        // Use xlsx library for old XLS format
+                        const XLSX = await import('xlsx');
+                        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+                        setXlsxSheetNames(workbook.SheetNames || []);
+                    } else {
+                        console.warn('Unknown Excel format');
+                        setXlsxSheetNames([]);
+                    }
                 } catch (error) {
-                    console.error('Failed to parse XLSX sheet names:', error);
+                    console.error('Failed to parse Excel sheet names:', error);
                     setXlsxSheetNames([]);
                 }
             };
@@ -356,6 +394,11 @@ export function FileAttachment({
 
     const handleDownload = async (e: React.MouseEvent) => {
         e.stopPropagation(); // Prevent triggering the main click handler
+
+        if (isDownloadRestricted) {
+            openUpgradeModal();
+            return;
+        }
 
         try {
             if (!sandboxId || !session?.access_token) {
@@ -489,6 +532,29 @@ export function FileAttachment({
             );
         }
 
+        // Check if we're waiting for sandboxId to load (race condition)
+        const isSandboxFile = !filepath.startsWith('http://') && !filepath.startsWith('https://') && !localPreviewUrl;
+        const waitingForSandboxId = isSandboxFile && !sandboxId;
+        
+        if (waitingForSandboxId) {
+            return (
+                <div
+                    className={cn(
+                        "relative rounded-2xl",
+                        "border border-border/50",
+                        "bg-muted/20",
+                        "flex items-center justify-center",
+                        isGridLayout ? "w-full aspect-[4/3] min-h-[200px]" : "h-[54px] w-[54px]",
+                        className
+                    )}
+                    style={customStyle}
+                    title="Loading sandbox..."
+                >
+                    <Loader2 className="h-6 w-6 text-muted-foreground animate-spin" />
+                </div>
+            );
+        }
+
         return (
             <button
                 onClick={handleClick}
@@ -514,8 +580,13 @@ export function FileAttachment({
             >
                 {/* Show loading spinner overlay while image is loading */}
                 {!imageLoaded && isGridLayout && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-black/5 to-black/10 dark:from-white/5 dark:to-white/10 z-10">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-black/5 to-black/10 dark:from-white/5 dark:to-white/10 z-10">
                         <Loader2 className="h-8 w-8 text-primary animate-spin" />
+                        {imageRetryAttempt > 0 && (
+                            <div className="text-xs text-muted-foreground bg-background/80 px-2 py-1 rounded">
+                                Retrying... (attempt {imageRetryAttempt + 1})
+                            </div>
+                        )}
                     </div>
                 )}
                 
@@ -658,14 +729,27 @@ export function FileAttachment({
                                     />
                                 ) : null;
                             })()}
-                            {!isPdf && !isXlsx && fileContent && Renderer && (
-                                <Renderer
-                                    content={fileContent}
-                                    previewUrl={fileUrl}
-                                    className="h-full w-full"
-                                    project={project}
-                                />
-                            )}
+                            {!isPdf && !isXlsx && fileContent && Renderer && (() => {
+                                const rendererPreviewUrl = isHtml && htmlPreviewUrl ? htmlPreviewUrl : fileUrl;
+                                if (isHtml) {
+                                    console.log('[FileAttachment] HTML Renderer props:', {
+                                        filepath,
+                                        htmlPreviewUrl,
+                                        fileUrl,
+                                        rendererPreviewUrl,
+                                        hasSandboxUrl: !!project?.sandbox?.sandbox_url,
+                                        sandboxUrl: project?.sandbox?.sandbox_url,
+                                    });
+                                }
+                                return (
+                                    <Renderer
+                                        content={fileContent}
+                                        previewUrl={rendererPreviewUrl}
+                                        className="h-full w-full"
+                                        project={project}
+                                    />
+                                );
+                            })()}
                         </>
                     )}
 
@@ -712,8 +796,13 @@ export function FileAttachment({
 
                     {/* Loading state */}
                     {fileContentLoading && !isPdf && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-background/50 z-10">
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/50 z-10">
                             <Loader2 className="h-8 w-8 text-primary animate-spin" />
+                            {fileRetryAttempt > 0 && (
+                                <div className="text-xs text-muted-foreground bg-background/80 px-2 py-1 rounded">
+                                    Retrying... (attempt {fileRetryAttempt + 1})
+                                </div>
+                            )}
                         </div>
                     )}
 

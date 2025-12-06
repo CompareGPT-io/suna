@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/components/AuthProvider';
 import { backendApi } from '@/lib/api-client';
@@ -8,7 +8,7 @@ import { Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { clearUserLocalStorage } from '@/lib/utils/clear-local-storage';
 
-const SSOPage = () => {
+const SSOPageContent = () => {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { supabase } = useAuth();
@@ -114,7 +114,15 @@ const SSOPage = () => {
     );
   }
 
- return null;
+  return null;
+};
+
+const SSOPage = () => {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <SSOPageContent />
+    </Suspense>
+  );
 };
 
 export default SSOPage;

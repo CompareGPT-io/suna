@@ -1,7 +1,7 @@
 import { MenuPage, HomePage, ThreadPage } from '@/components/pages';
 import type { HomePageRef } from '@/components/pages/HomePage';
 import { useSideMenu, usePageNavigation, useChat, useAgentManager } from '@/hooks';
-import { useAuthContext, useGuestMode } from '@/contexts';
+import { useAuthContext } from '@/contexts';
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
 import { useColorScheme } from 'nativewind';
 import * as React from 'react';
@@ -10,13 +10,11 @@ import { Drawer } from 'react-native-drawer-layout';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Agent } from '@/api/types';
 import type { Conversation } from '@/components/menu/types';
-import { AuthDrawer } from '@/components/auth';
-import { useAuthDrawerStore } from '@/stores/auth-drawer-store';
+import { FeedbackDrawer } from '@/components/chat/tool-views/complete-tool/FeedbackDrawer';
 
 export default function AppScreen() {
   const { colorScheme } = useColorScheme();
   const { isAuthenticated } = useAuthContext();
-  const { isGuestMode } = useGuestMode();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { threadId } = useLocalSearchParams<{ threadId?: string }>();
@@ -26,12 +24,14 @@ export default function AppScreen() {
   
   const canSendMessages = isAuthenticated;
   
+  // Load thread from URL parameter - only depend on threadId to prevent infinite loops
   React.useEffect(() => {
     if (threadId && threadId !== chat.activeThread?.id) {
       console.log('🎯 Loading thread from URL parameter:', threadId);
       chat.loadThread(threadId);
     }
-  }, [threadId, chat]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId]);
   
   const handleNewChat = React.useCallback(() => {
     console.log('🆕 New Chat clicked - Starting new chat');
@@ -63,16 +63,12 @@ export default function AppScreen() {
   const handleProfilePress = React.useCallback(() => {
     console.log('🎯 Profile pressed');
     if (!isAuthenticated) {
-      console.log('🔐 User not authenticated, opening auth drawer');
-      useAuthDrawerStore.getState().openAuthDrawer({
-        onSuccess: () => {
-          queryClient.invalidateQueries();
-        }
-      });
+      console.log('🔐 User not authenticated, redirecting to auth');
+      router.push('/auth');
     } else {
       menu.handleProfilePress();
     }
-  }, [isAuthenticated, menu, queryClient]);
+  }, [isAuthenticated, menu, router]);
 
   return (
     <>
@@ -132,11 +128,10 @@ export default function AppScreen() {
               onMenuPress={pageNav.openDrawer}
               chat={chat}
               isAuthenticated={canSendMessages}
-              isGuestMode={isGuestMode}
             />
           )}
       </Drawer>
-      <AuthDrawer />
+      <FeedbackDrawer />
     </>
   );
 }
