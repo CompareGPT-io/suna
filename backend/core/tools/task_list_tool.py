@@ -221,16 +221,6 @@ class TaskListTool(SandboxToolsBase):
                         "items": {"type": "string"}
                     }
                 },
-                "anyOf": [
-                    {"required": ["sections"]},
-                    {
-                        "required": ["task_contents"],
-                        "anyOf": [
-                            {"required": ["section_title"]},
-                            {"required": ["section_id"]}
-                        ]
-                    }
-                ]
             }
         }
     })
@@ -362,11 +352,9 @@ class TaskListTool(SandboxToolsBase):
                 "type": "object",
                 "properties": {
                     "task_ids": {
-                        "oneOf": [
-                            {"type": "string"},
-                            {"type": "array", "items": {"type": "string"}, "minItems": 1}
-                        ],
-                        "description": "Task ID (string) or array of task IDs to update. EFFICIENT APPROACH: Batch multiple completed tasks into a single call rather than making multiple consecutive update calls. Always maintain sequential execution order. CRITICAL: If passing an array, it MUST be an actual array of strings (not a JSON string). Example: [\"id1\", \"id2\", \"id3\"]"
+                        "type": ["string", "array"],
+                        "description": "Task ID (string) or array of task IDs to update. EFFICIENT APPROACH: Batch multiple completed tasks into a single call rather than making multiple consecutive update calls. Always maintain sequential execution order. CRITICAL: If passing an array, it MUST be an actual array of strings (not a JSON string). Example: [\"id1\", \"id2\", \"id3\"]",
+                        "items": {"type": "string"}
                     },
                     "content": {
                         "type": "string",
@@ -374,8 +362,7 @@ class TaskListTool(SandboxToolsBase):
                     },
                     "status": {
                         "type": "string",
-                        "enum": ["pending", "completed", "cancelled"],
-                        "description": "New status for the task(s) (optional). Set to 'completed' for finished tasks. Batch multiple completed tasks when possible."
+                        "description": "New status for the task(s) (optional). Valid values: 'pending', 'completed', 'cancelled'. Set to 'completed' for finished tasks. Batch multiple completed tasks when possible."
                     },
                     "section_id": {
                         "type": "string",
@@ -458,28 +445,20 @@ class TaskListTool(SandboxToolsBase):
                 "type": "object",
                 "properties": {
                     "task_ids": {
-                        "oneOf": [
-                            {"type": "string"},
-                            {"type": "array", "items": {"type": "string"}, "minItems": 1}
-                        ],
-                        "description": "Task ID (string) or array of task IDs to delete (optional). CRITICAL: If passing an array, it MUST be an actual array of strings (not a JSON string). Example: [\"id1\", \"id2\", \"id3\"]"
+                        "type": ["string", "array"],
+                        "description": "Task ID (string) or array of task IDs to delete (optional). CRITICAL: If passing an array, it MUST be an actual array of strings (not a JSON string). Example: [\"id1\", \"id2\", \"id3\"]",
+                        "items": {"type": "string"}
                     },
                     "section_ids": {
-                        "oneOf": [
-                            {"type": "string"},
-                            {"type": "array", "items": {"type": "string"}, "minItems": 1}
-                        ],
-                        "description": "Section ID (string) or array of section IDs to delete (will also delete all tasks in these sections) (optional). CRITICAL: If passing an array, it MUST be an actual array of strings (not a JSON string). Example: [\"id1\", \"id2\"]"
+                        "type": ["string", "array"],
+                        "description": "Section ID (string) or array of section IDs to delete (will also delete all tasks in these sections) (optional). CRITICAL: If passing an array, it MUST be an actual array of strings (not a JSON string). Example: [\"id1\", \"id2\"]",
+                        "items": {"type": "string"}
                     },
                     "confirm": {
                         "type": "boolean",
                         "description": "Must be true to confirm deletion of sections (required when deleting sections)"
                     }
                 },
-                "anyOf": [
-                    {"required": ["task_ids"]},
-                    {"required": ["section_ids", "confirm"]}
-                ]
             }
         }
     })

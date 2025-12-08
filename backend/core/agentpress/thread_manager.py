@@ -650,6 +650,8 @@ class ThreadManager:
             tenant_config = await self.get_tenant_llm_config(thread_id)      
             api_key = tenant_config.get("api_key") if tenant_config else None
             api_base = tenant_config.get("api_base") if tenant_config else None
+            logger.debug(f" tenant_config api_key=====================: {api_key}")
+            logger.debug(f" tenant_config api_base=====================: {api_base}")
             # api_key = "cgpt_MHfdAz57C2abICQGHjab7X2huyT6fSRM"
             # api_base = "https://test.comparegpt.io/api"
             # Make LLM call

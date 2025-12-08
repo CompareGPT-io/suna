@@ -21,7 +21,7 @@ services:
       - app-network
     environment:
       - REDIS_HOST=redis
-      - REDIS_PORT=6379
+      - REDIS_PORT=6380
       - REDIS_PASSWORD=
       - LOG_LEVEL=INFO
     logging:
@@ -57,7 +57,7 @@ services:
       - app-network
     environment:
       - REDIS_HOST=redis
-      - REDIS_PORT=6379
+      - REDIS_PORT=6380
       - REDIS_PASSWORD=
       - LOG_LEVEL=INFO
     logging:
@@ -75,7 +75,7 @@ services:
   redis:
     image: redis:8-alpine
     ports:
-      - "127.0.0.1:6380:6379"
+      - "127.0.0.1:6380:6380"
     volumes:
       - redis_data:/data
       - ./services/docker/redis.conf:/usr/local/etc/redis/redis.conf:ro

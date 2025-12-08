@@ -229,9 +229,26 @@ export async function middleware(request: NextRequest) {
 
   try {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
-    
+
+    // Handle specific Supabase auth errors
+    if (authError) {
+      console.error('Supabase auth error:', authError);
+      // If it's a session-related error, clear the session and redirect to auth
+      if (authError.message?.includes('missing destination name scopes') ||
+          authError.message?.includes('Session')) {
+        const url = request.nextUrl.clone();
+        url.pathname = '/auth';
+        url.searchParams.set('redirect', pathname);
+        const response = NextResponse.redirect(url);
+        // Clear auth cookies
+        response.cookies.set('sb-access-token', '', { maxAge: 0 });
+        response.cookies.set('sb-refresh-token', '', { maxAge: 0 });
+        return response;
+      }
+    }
+
     // Redirect to auth if not authenticated
-    if (authError || !user) {
+    if (!user) {
       const url = request.nextUrl.clone();
       url.pathname = '/auth';
       url.searchParams.set('redirect', pathname);

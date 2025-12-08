@@ -13,6 +13,8 @@ from core.utils.logger import logger
 # else:  
 #     FREE_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
 #     PREMIUM_MODEL_ID = "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48"
+_BASIC_MODEL_ID = "grok-4"
+_POWER_MODEL_ID = "gpt-5"
 
 FREE_MODEL_ID = "grok-4"
 PREMIUM_MODEL_ID = "gpt-5"
@@ -193,24 +195,24 @@ class ModelRegistry:
             priority=95,  
             enabled=True  
         ))
-        self.register(Model(
-            id="grok-4-fast-non-reasoning",
-            name="Grok 4 Fast",
-            provider=ModelProvider.OPENAI_COMPATIBLE,
-            aliases=["grok-4-fast-non-reasoning", "Grok 4 Fast"],
-            context_window=2_000_000,
-            capabilities=[
-                ModelCapability.CHAT,
-                ModelCapability.FUNCTION_CALLING,
-            ],
-            pricing=ModelPricing(
-                input_cost_per_million_tokens=0.20,
-                output_cost_per_million_tokens=0.50
-            ),
-            tier_availability=["paid", "free"],
-            priority=98,
-            enabled=True
-        ))
+        # self.register(Model(
+        #     id="grok-4-fast-non-reasoning",
+        #     name="Grok 4 Fast",
+        #     provider=ModelProvider.OPENAI_COMPATIBLE,
+        #     aliases=["grok-4-fast-non-reasoning", "Grok 4 Fast"],
+        #     context_window=2_000_000,
+        #     capabilities=[
+        #         ModelCapability.CHAT,
+        #         ModelCapability.FUNCTION_CALLING,
+        #     ],
+        #     pricing=ModelPricing(
+        #         input_cost_per_million_tokens=0.20,
+        #         output_cost_per_million_tokens=0.50
+        #     ),
+        #     tier_availability=["paid", "free"],
+        #     priority=98,
+        #     enabled=True
+        # ))
         
         # Commented out OpenAI models as requested
         self.register(Model(  

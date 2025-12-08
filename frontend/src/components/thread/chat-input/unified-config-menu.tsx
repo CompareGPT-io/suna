@@ -9,6 +9,7 @@ import {
     DropdownMenuSubContent,
     DropdownMenuSubTrigger,
     DropdownMenuPortal,
+    DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
 import {
     Sheet,
@@ -21,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { Search, Check, ChevronDown, Plus, Loader2, Plug, Brain, LibraryBig, Zap, Lock, Sparkles, ChevronLeft } from 'lucide-react';
 import { useAgents } from '@/hooks/agents/use-agents';
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
+import { ModelProviderIcon } from '@/lib/model-provider-icons';
 import type { ModelOption } from '@/hooks/agents';
 import { SpotlightCard } from '@/components/ui/spotlight-card';
 
@@ -374,78 +376,179 @@ const LoggedInMenu: React.FC<UnifiedConfigMenuProps> = memo(function LoggedInMen
         </div>
     ), [isFreeTier, openPricingModal]);
 
-    const ModeToggle = useCallback(({ compact = false }: { compact?: boolean }) => {
-        const basicModel = modelOptions.find(m => m.id === 'kortix/basic' || m.label === 'Kortix Basic');
-        const powerModel = modelOptions.find(m => m.id === 'kortix/power' || m.label === 'Kortix POWER Mode');
-        
-        const canAccessPower = powerModel ? canAccessModel(powerModel.id) : false;
-        const isPowerSelected = powerModel && selectedModel === powerModel.id;
-        const isBasicSelected = basicModel && selectedModel === basicModel.id;
-        
+    // Get all accessible models
+    const accessibleModels = useMemo(() =>
+        modelOptions.filter(model => canAccessModel(model.id)),
+        [modelOptions, canAccessModel]
+    );
+
+    // Find current selected model
+    const currentModel = useMemo(() =>
+        accessibleModels.find(m => m.id === selectedModel) ||
+        accessibleModels.find(m => m.id === 'kortix/basic'),
+        [accessibleModels, selectedModel]
+    );
+
+    // If user doesn't have access to current model, select the first accessible one
+    useEffect(() => {
+        if (selectedModel && !accessibleModels.some(m => m.id === selectedModel)) {
+            const defaultModel = accessibleModels.find(m => m.id === 'kortix/basic') || accessibleModels[0];
+            if (defaultModel) {
+                onModelChange(defaultModel.id);
+            }
+        }
+    }, [selectedModel, accessibleModels, onModelChange]);
+
+    const ModelSelector = useCallback(({ compact = false }: { compact?: boolean }) => {
+
         return (
             <div className={cn(
                 "flex items-center gap-1.5 p-1 bg-muted/50 rounded-xl",
                 compact ? "mx-1" : ""
             )}>
-                {/* Basic Mode */}
-                <button
-                    onClick={() => {
-                        if (basicModel) {
-                            onModelChange(basicModel.id);
-                        }
-                    }}
-                    className={cn(
-                        "flex-1 flex items-center justify-center gap-1.5 rounded-lg transition-all",
-                        compact ? "px-3 py-1.5" : "px-4 py-2",
-                        isBasicSelected 
-                            ? "bg-background shadow-sm text-foreground" 
-                            : "text-muted-foreground hover:text-foreground"
-                    )}
-                >
-                    <span className={cn(
-                        "font-medium",
-                        compact ? "text-xs" : "text-sm"
-                    )}>Basic</span>
-                </button>
-                
-                {/* Power Mode */}
-                <button
-                    onClick={() => {
-                        if (powerModel) {
-                            if (canAccessPower) {
-                                onModelChange(powerModel.id);
-                            } else {
-                                setIsOpen(false);
-                                usePricingModalStore.getState().openPricingModal({ 
-                                    isAlert: true, 
-                                    alertTitle: 'Upgrade to access Kortix Power mode'
-                                });
-                            }
-                        }
-                    }}
-                    className={cn(
-                        "flex-1 flex items-center justify-center gap-1.5 rounded-lg transition-all",
-                        compact ? "px-3 py-1.5" : "px-4 py-2",
-                        isPowerSelected 
-                            ? "bg-background shadow-sm" 
-                            : canAccessPower 
-                                ? "text-muted-foreground hover:text-foreground"
-                                : "text-muted-foreground/50"
-                    )}
-                >
-                    <KortixLogo size={compact ? 10 : 12} variant="symbol" />
-                    <span className={cn(
-                        "font-semibold tracking-wide uppercase",
-                        compact ? "text-[10px]" : "text-xs",
-                        isPowerSelected ? "text-primary" : canAccessPower ? "text-muted-foreground" : "text-muted-foreground/50"
-                    )}>Power</span>
-                    {!canAccessPower && (
-                        <Lock className={cn(
-                            "text-muted-foreground/50",
-                            compact ? "h-3 w-3" : "h-3.5 w-3.5"
-                        )} />
-                    )}
-                </button>
+                {/* Quick toggle for Kortix Basic/Power if available */}
+                {accessibleModels.some(m => m.id === 'kortix/basic') && accessibleModels.some(m => m.id === 'kortix/power') ? (
+                    <>
+                        {/* Basic Mode */}
+                        <button
+                            onClick={() => {
+                                const basicModel = accessibleModels.find(m => m.id === 'kortix/basic');
+                                if (basicModel) {
+                                    onModelChange(basicModel.id);
+                                }
+                            }}
+                            className={cn(
+                                "flex-1 flex items-center justify-center gap-1.5 rounded-lg transition-all",
+                                compact ? "px-3 py-1.5" : "px-4 py-2",
+                                selectedModel === 'kortix/basic'
+                                    ? "bg-background shadow-sm text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
+                            )}
+                        >
+                            <span className={cn(
+                                "font-medium",
+                                compact ? "text-xs" : "text-sm"
+                            )}>Basic</span>
+                        </button>
+
+                        {/* Power Mode */}
+                        <button
+                            onClick={() => {
+                                const powerModel = accessibleModels.find(m => m.id === 'kortix/power');
+                                if (powerModel) {
+                                    onModelChange(powerModel.id);
+                                }
+                            }}
+                            className={cn(
+                                "flex-1 flex items-center justify-center gap-1.5 rounded-lg transition-all",
+                                compact ? "px-3 py-1.5" : "px-4 py-2",
+                                selectedModel === 'kortix/power'
+                                    ? "bg-background shadow-sm"
+                                    : "text-muted-foreground hover:text-foreground"
+                            )}
+                        >
+                            <KortixLogo size={compact ? 10 : 12} variant="symbol" />
+                            <span className={cn(
+                                "font-semibold tracking-wide uppercase",
+                                compact ? "text-[10px]" : "text-xs",
+                                selectedModel === 'kortix/power' ? "text-primary" : "text-muted-foreground"
+                            )}>Power</span>
+                        </button>
+
+                        {/* More Models Dropdown if there are other models */}
+                        {accessibleModels.length > 2 && (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <button
+                                        className={cn(
+                                            "flex items-center justify-center rounded-lg transition-all",
+                                            compact ? "px-2 py-1.5" : "px-3 py-2",
+                                            !accessibleModels.some(m => m.id === selectedModel && m.id !== 'kortix/basic' && m.id !== 'kortix/power')
+                                                ? "text-muted-foreground hover:text-foreground"
+                                                : "bg-background shadow-sm text-foreground"
+                                        )}
+                                    >
+                                        <ChevronDown className={cn(
+                                            compact ? "h-3 w-3" : "h-4 w-4"
+                                        )} />
+                                    </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-64 p-2">
+                                    <div className="text-xs font-medium text-muted-foreground mb-2 px-2">All Models</div>
+                                    {accessibleModels
+                                        .filter(m => m.id !== 'kortix/basic' && m.id !== 'kortix/power')
+                                        .map((model) => (
+                                            <DropdownMenuItem
+                                                key={model.id}
+                                                onClick={() => onModelChange(model.id)}
+                                                className={cn(
+                                                    "flex items-center gap-3 px-2 py-2 cursor-pointer",
+                                                    selectedModel === model.id && "bg-accent"
+                                                )}
+                                            >
+                                                <ModelProviderIcon modelId={model.id} size={20} />
+                                                <ModelLabel label={model.label} />
+                                                {selectedModel === model.id && (
+                                                    <Check className="h-4 w-4 ml-auto text-primary" />
+                                                )}
+                                            </DropdownMenuItem>
+                                        ))}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        )}
+                    </>
+                ) : (
+                    /* Fallback: Show current model with dropdown for all models */
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <button
+                                className={cn(
+                                    "flex items-center gap-2 px-3 py-2 bg-background shadow-sm rounded-lg text-foreground min-w-0",
+                                    compact ? "px-2 py-1.5" : "px-3 py-2"
+                                )}
+                            >
+                                {currentModel && <ModelProviderIcon modelId={currentModel.id} size={compact ? 14 : 16} />}
+                                <span className={cn(
+                                    "font-medium truncate",
+                                    compact ? "text-xs max-w-20" : "text-sm max-w-24"
+                                )}>
+                                    {currentModel ? (
+                                        currentModel.id === 'kortix/power' ? 'Power' :
+                                        currentModel.id === 'kortix/basic' ? 'Basic' :
+                                        currentModel.label
+                                    ) : 'Select Model'}
+                                </span>
+                                <ChevronDown className={cn(
+                                    compact ? "h-3 w-3" : "h-4 w-4",
+                                    "flex-shrink-0"
+                                )} />
+                            </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-64 p-2">
+                            <div className="text-xs font-medium text-muted-foreground mb-2 px-2">Available Models</div>
+                            {accessibleModels.map((model) => (
+                                <DropdownMenuItem
+                                    key={model.id}
+                                    onClick={() => onModelChange(model.id)}
+                                    className={cn(
+                                        "flex items-center gap-3 px-2 py-2 cursor-pointer",
+                                        selectedModel === model.id && "bg-accent"
+                                    )}
+                                >
+                                    <ModelProviderIcon modelId={model.id} size={20} />
+                                    <span className="flex-1">
+                                        {model.id === 'kortix/power' ? 'Kortix Power' :
+                                         model.id === 'kortix/basic' ? 'Kortix Basic' :
+                                         model.label}
+                                    </span>
+                                    {selectedModel === model.id && (
+                                        <Check className="h-4 w-4 text-primary" />
+                                    )}
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
             </div>
         );
     }, [modelOptions, selectedModel, canAccessModel, onModelChange]);
@@ -463,35 +566,33 @@ const LoggedInMenu: React.FC<UnifiedConfigMenuProps> = memo(function LoggedInMen
                         { action: 'integrations' as const, icon: LibraryBig, label: 'Integrations' },
                         { action: 'triggers' as const, icon: Zap, label: 'Triggers' },
                     ].map(({ action, icon: Icon, label }) => (
-                        <TooltipProvider key={action}>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className={cn(
-                                            "flex-1 p-0 cursor-pointer hover:bg-muted/60 border-[1.5px] border-border rounded-xl sm:rounded-2xl",
-                                            compact ? "h-8" : "h-11 sm:h-8"
-                                        )}
-                                        onClick={() => {
-                                            setIsOpen(false);
-                                            if (action === 'integrations') {
-                                                setIntegrationsOpen(true);
-                                            } else {
-                                                handleQuickAction(action as any);
-                                            }
-                                        }}
-                                    >
-                                        <Icon className={cn(
-                                            compact ? "h-4 w-4" : "h-5 w-5 sm:h-4 sm:w-4"
-                                        )} />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom" className="text-xs">
-                                    {label}
-                                </TooltipContent>
-                            </Tooltip>
-                        </TooltipProvider>
+                        <Tooltip key={action}>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className={cn(
+                                        "flex-1 p-0 cursor-pointer hover:bg-muted/60 border-[1.5px] border-border rounded-xl sm:rounded-2xl",
+                                        compact ? "h-8" : "h-11 sm:h-8"
+                                    )}
+                                    onClick={() => {
+                                        setIsOpen(false);
+                                        if (action === 'integrations') {
+                                            setIntegrationsOpen(true);
+                                        } else {
+                                            handleQuickAction(action as any);
+                                        }
+                                    }}
+                                >
+                                    <Icon className={cn(
+                                        compact ? "h-4 w-4" : "h-5 w-5 sm:h-4 sm:w-4"
+                                    )} />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" className="text-xs">
+                                {label}
+                            </TooltipContent>
+                        </Tooltip>
                     ))}
                 </div>
             </div>
@@ -577,7 +678,7 @@ const LoggedInMenu: React.FC<UnifiedConfigMenuProps> = memo(function LoggedInMen
                     <span className="text-xs font-medium text-muted-foreground">Mode</span>
                 </div>
                 <div className="px-3 pb-3">
-                    <ModeToggle compact={false} />
+                    <ModelSelector compact={false} />
                 </div>
                 
                 {/* Worker settings */}
@@ -588,7 +689,7 @@ const LoggedInMenu: React.FC<UnifiedConfigMenuProps> = memo(function LoggedInMen
                 )}
             </div>
         );
-    }, [mobileSection, searchQuery, onAgentSelect, displayAgent, isLoading, placeholderSunaAgent, renderAgentIcon, selectedAgentId, AgentsList, CreateWorkerButton, ModeToggle, WorkerSettingsButtons]);
+    }, [mobileSection, searchQuery, onAgentSelect, displayAgent, isLoading, placeholderSunaAgent, renderAgentIcon, selectedAgentId, AgentsList, CreateWorkerButton, ModelSelector, WorkerSettingsButtons]);
 
     // Trigger button
     const TriggerButton = (
@@ -647,59 +748,61 @@ const LoggedInMenu: React.FC<UnifiedConfigMenuProps> = memo(function LoggedInMen
                     </DropdownMenuTrigger>
 
                     <DropdownMenuContent align="end" className="w-[320px] px-0 py-3 border-[1.5px] border-border rounded-2xl" sideOffset={6}>
-                        {/* Agents Submenu */}
-                        {onAgentSelect && (
-                            <>
-                                <div className="px-3 pb-1">
-                                    <span className="text-xs font-medium text-muted-foreground">Worker</span>
-                                </div>
-                                <div className="px-2 pb-2">
-                                    <SpotlightCard className="transition-colors cursor-pointer bg-transparent">
-                                        <DropdownMenuSub>
-                                            <DropdownMenuSubTrigger className="flex items-center gap-3 text-sm cursor-pointer px-1 py-1 hover:bg-transparent focus:bg-transparent data-[state=open]:bg-transparent w-full">
-                                                <div className="flex items-center justify-center w-8 h-8 bg-card border-[1.5px] border-border flex-shrink-0" style={{ borderRadius: '10.4px' }}>
-                                                    {renderAgentIcon(isLoading && !displayAgent ? placeholderSunaAgent : displayAgent)}
-                                                </div>
-                                                <span className="flex-1 truncate font-medium text-left">{displayAgent?.name || 'Suna'}</span>
-                                            </DropdownMenuSubTrigger>
-                                            <DropdownMenuPortal>
-                                                <DropdownMenuSubContent className="w-[320px] px-0 py-3 border-[1.5px] border-border rounded-2xl max-h-[500px] overflow-hidden" sideOffset={8}>
-                                                    <div className="mb-3 px-3">
-                                                        <div className="relative">
-                                                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-muted-foreground pointer-events-none" />
-                                                            <input
-                                                                ref={searchInputRef}
-                                                                type="text"
-                                                                placeholder="Search workers..."
-                                                                value={searchQuery}
-                                                                onChange={(e) => setSearchQuery(e.target.value)}
-                                                                onKeyDown={handleSearchInputKeyDown}
-                                                                className="w-full h-11 pl-10 pr-4 rounded-2xl text-sm font-medium bg-border focus:outline-none focus:ring-2 focus:ring-primary/50"
-                                                            />
+                        <TooltipProvider>
+                            {/* Agents Submenu */}
+                            {onAgentSelect && (
+                                <>
+                                    <div className="px-3 pb-1">
+                                        <span className="text-xs font-medium text-muted-foreground">Worker</span>
+                                    </div>
+                                    <div className="px-2 pb-2">
+                                        <SpotlightCard className="transition-colors cursor-pointer bg-transparent">
+                                            <DropdownMenuSub>
+                                                <DropdownMenuSubTrigger className="flex items-center gap-3 text-sm cursor-pointer px-1 py-1 hover:bg-transparent focus:bg-transparent data-[state=open]:bg-transparent w-full">
+                                                    <div className="flex items-center justify-center w-8 h-8 bg-card border-[1.5px] border-border flex-shrink-0" style={{ borderRadius: '10.4px' }}>
+                                                        {renderAgentIcon(isLoading && !displayAgent ? placeholderSunaAgent : displayAgent)}
+                                                    </div>
+                                                    <span className="flex-1 truncate font-medium text-left">{displayAgent?.name || 'Suna'}</span>
+                                                </DropdownMenuSubTrigger>
+                                                <DropdownMenuPortal>
+                                                    <DropdownMenuSubContent className="w-[320px] px-0 py-3 border-[1.5px] border-border rounded-2xl max-h-[500px] overflow-hidden" sideOffset={8}>
+                                                        <div className="mb-3 px-3">
+                                                            <div className="relative">
+                                                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-muted-foreground pointer-events-none" />
+                                                                <input
+                                                                    ref={searchInputRef}
+                                                                    type="text"
+                                                                    placeholder="Search workers..."
+                                                                    value={searchQuery}
+                                                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                                                    onKeyDown={handleSearchInputKeyDown}
+                                                                    className="w-full h-11 pl-10 pr-4 rounded-2xl text-sm font-medium bg-border focus:outline-none focus:ring-2 focus:ring-primary/50"
+                                                                />
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                    <div className="flex items-center justify-between mb-3 px-3">
-                                                        <span className="text-xs font-medium text-muted-foreground">My Workers</span>
-                                                    </div>
-                                                    <AgentsList compact={true} />
-                                                    <CreateWorkerButton compact={true} />
-                                                </DropdownMenuSubContent>
-                                            </DropdownMenuPortal>
-                                        </DropdownMenuSub>
-                                    </SpotlightCard>
-                                </div>
-                            </>
-                        )}
+                                                        <div className="flex items-center justify-between mb-3 px-3">
+                                                            <span className="text-xs font-medium text-muted-foreground">My Workers</span>
+                                                        </div>
+                                                        <AgentsList compact={true} />
+                                                        <CreateWorkerButton compact={true} />
+                                                    </DropdownMenuSubContent>
+                                                </DropdownMenuPortal>
+                                            </DropdownMenuSub>
+                                        </SpotlightCard>
+                                    </div>
+                                </>
+                            )}
 
-                        {/* Mode Toggle */}
-                        <div className="px-3 pt-2 pb-1">
-                            <span className="text-xs font-medium text-muted-foreground">Mode</span>
-                        </div>
-                        <div className="pb-2">
-                            <ModeToggle compact={true} />
-                        </div>
-                        <div className="h-px bg-border/50 -mx-3 my-2" />
-                        <WorkerSettingsButtons compact={true} />
+                            {/* Mode Toggle */}
+                            <div className="px-3 pt-2 pb-1">
+                                <span className="text-xs font-medium text-muted-foreground">Mode</span>
+                            </div>
+                            <div className="pb-2">
+                                <ModelSelector compact={true} />
+                            </div>
+                            <div className="h-px bg-border/50 -mx-3 my-2" />
+                            <WorkerSettingsButtons compact={true} />
+                        </TooltipProvider>
                     </DropdownMenuContent>
                 </DropdownMenu>
             )}
@@ -743,39 +846,37 @@ const LoggedInMenu: React.FC<UnifiedConfigMenuProps> = memo(function LoggedInMen
 
 const GuestMenu: React.FC<UnifiedConfigMenuProps> = memo(function GuestMenu() {
     return (
-        <TooltipProvider>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 px-2 bg-border border-0 rounded-xl text-muted-foreground hover:text-foreground hover:bg-accent/50 flex items-center gap-1.5 cursor-not-allowed opacity-80 pointer-events-none"
-                            disabled
-                        >
-                            <div className="flex items-center gap-2 min-w-0 max-w-[180px]">
-                                <div className="flex-shrink-0">
-                                    <KortixLogo size={20} />
-                                </div>
-                                <span className="truncate text-sm font-medium">Suna</span>
-                                <ChevronDown size={12} className="opacity-60 flex-shrink-0" />
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <span className="inline-flex">
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 px-2 bg-border border-0 rounded-xl text-muted-foreground hover:text-foreground hover:bg-accent/50 flex items-center gap-1.5 cursor-not-allowed opacity-80 pointer-events-none"
+                        disabled
+                    >
+                        <div className="flex items-center gap-2 min-w-0 max-w-[180px]">
+                            <div className="flex-shrink-0">
+                                <KortixLogo size={20} />
                             </div>
-                        </Button>
-                    </span>
-                </TooltipTrigger>
-                <TooltipContent side="top" className="text-xs">
-                    <p>Log in to change agent</p>
-                </TooltipContent>
-            </Tooltip>
-        </TooltipProvider>
+                            <span className="truncate text-sm font-medium">Suna</span>
+                            <ChevronDown size={12} className="opacity-60 flex-shrink-0" />
+                        </div>
+                    </Button>
+                </span>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="text-xs">
+                <p>Log in to change agent</p>
+            </TooltipContent>
+        </Tooltip>
     );
 });
 
-export const UnifiedConfigMenu: React.FC<UnifiedConfigMenuProps> = (props) => {
+export const UnifiedConfigMenu: React.FC<UnifiedConfigMenuProps> = memo(function UnifiedConfigMenu(props) {
     if (props.isLoggedIn) {
         return <LoggedInMenu {...props} />;
     }
     return <GuestMenu {...props} />;
-};
+});
 
 export default UnifiedConfigMenu;

@@ -1510,7 +1510,7 @@ class SetupWizard:
             "SUPABASE_SERVICE_ROLE_KEY": self.env_vars["supabase"].get("SUPABASE_SERVICE_ROLE_KEY", ""),
             "SUPABASE_JWT_SECRET": self.env_vars["supabase"].get("SUPABASE_JWT_SECRET", ""),
             "REDIS_HOST": redis_host,
-            "REDIS_PORT": "6379",
+            "REDIS_PORT": "6380",
             "REDIS_PASSWORD": "",
             "REDIS_SSL": "false",
             **self.env_vars["llm"],

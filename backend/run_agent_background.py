@@ -285,13 +285,16 @@ def create_redis_keys(agent_run_id: str, instance_id: str) -> Dict[str, str]:
 async def create_stop_signal_checker(pubsub, agent_run_id: str, instance_id: str, instance_active_key: str, cancellation_event: asyncio.Event):
     stop_signal_received = False
     total_responses = 0
-    
+    consecutive_errors = 0
+    max_consecutive_errors = 10
+
     async def check_for_stop_signal():
-        nonlocal stop_signal_received, total_responses
+        nonlocal stop_signal_received, total_responses, consecutive_errors
         if not pubsub:
             return
-        try:
-            while not stop_signal_received:
+
+        while not stop_signal_received:
+            try:
                 message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=0.5)
                 if message and message.get("type") == "message":
                     data = message.get("data")
@@ -309,13 +312,24 @@ async def create_stop_signal_checker(pubsub, agent_run_id: str, instance_id: str
                     except Exception as ttl_err:
                         logger.warning(f"Failed to refresh TTL for {instance_active_key}: {ttl_err}")
                 await asyncio.sleep(0.1)
-        except asyncio.CancelledError:
-            logger.debug(f"Stop signal checker cancelled for {agent_run_id} (Instance: {instance_id})")
-        except Exception as e:
-            # NOTE: Do NOT set stop_signal_received = True on errors - that was a bug!
-            # Errors in the stop signal checker should not terminate the agent run
-            logger.error(f"Error in stop signal checker for {agent_run_id}: {e}", exc_info=True)
-            # Continue running - the agent should complete its work, not be stopped due to a pubsub error
+
+                # Reset consecutive errors on successful message retrieval
+                consecutive_errors = 0
+
+            except asyncio.CancelledError:
+                logger.debug(f"Stop signal checker cancelled for {agent_run_id} (Instance: {instance_id})")
+                break
+            except Exception as e:
+                consecutive_errors += 1
+                logger.warning(f"Redis pubsub error in stop signal checker for {agent_run_id} (attempt {consecutive_errors}/{max_consecutive_errors}): {e}")
+
+                # If we have too many consecutive errors, log an error but continue
+                if consecutive_errors >= max_consecutive_errors:
+                    logger.error(f"Too many consecutive Redis pubsub errors for {agent_run_id}, continuing without pubsub monitoring")
+                    break
+
+                # Wait a bit longer before retrying after errors
+                await asyncio.sleep(1.0)
     
     return check_for_stop_signal, stop_signal_received
 
@@ -510,6 +524,8 @@ async def run_agent_background(
             raise e
 
         logger.info(f"Subscribed to control channels: {redis_keys['instance_control_channel']}, {redis_keys['global_control_channel']}")
+
+        logger.info(f"Subscribed to control channels: {redis_keys['instance_control_channel']}, {redis_keys['global_control_channel']}")
         
         stop_signal_checker_state = {'stop_signal_received': False, 'total_responses': 0, 'stop_reason': None}
         check_stop_signal_fn, _ = await create_stop_signal_checker(
@@ -555,6 +571,17 @@ async def run_agent_background(
         
         stop_checker = asyncio.create_task(check_for_stop_signal_wrapper())
         await redis.set(redis_keys['instance_active'], "running", ex=redis.REDIS_KEY_TTL)
+
+        # Add proper task exception handling
+        def handle_task_exception(task):
+            try:
+                task.result()  # This will raise any exception that occurred in the task
+            except asyncio.CancelledError:
+                logger.debug(f"Stop signal checker task cancelled for {agent_run_id}")
+            except Exception as e:
+                logger.error(f"Unhandled exception in stop signal checker task for {agent_run_id}: {e}", exc_info=True)
+
+        stop_checker.add_done_callback(handle_task_exception)
 
         agent_config = await load_agent_config(agent_id, account_id)
 

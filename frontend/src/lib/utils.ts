@@ -75,4 +75,22 @@ export function truncateString(str?: string, maxLength = 50) {
   return str.slice(0, maxLength) + '...';
 }
 
+/**
+ * 生成一个随机的UUID v4字符串
+ * 兼容不支持crypto.randomUUID的浏览器
+ */
+export function generateUUID(): string {
+  // 如果浏览器支持crypto.randomUUID，使用它
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+
+  // 备用实现：生成UUID v4
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    const r = Math.random() * 16 | 0;
+    const v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+
 

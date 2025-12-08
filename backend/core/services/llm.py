@@ -318,12 +318,13 @@ async def make_llm_api_call(
     if not user_id:
         context_vars = structlog.contextvars.get_contextvars()
         user_id = context_vars.get('user_id')
+    logger.debug(f"User {user_id} user_id=====================: {user_id}")
     api_key = await get_user_api_keys(user_id)
    
-    # logger.debug(f"User {user_id} API key=====================: {api_key}")
+    logger.debug(f"User {user_id} API key=====================: {api_key}")
     # 从.env文件中读取API_BASE配置
     api_base = getattr(config, 'OPENAI_COMPATIBLE_API_BASE', None) if config else None
-    # api_key="cgpt_fI7uOPx7zHCzpqOznpGJONl0OWaabe3B"
+    # # api_key="cgpt_fI7uOPx7zHCzpqOznpGJONl0OWaabe3B"
     # api_key="cgpt_MHfdAz57C2abICQGHjab7X2huyT6fSRM"
     # api_base="https://test.comparegpt.io/api"
     # user_api_key="cgpt_J2BIQbpYm1zt5Po1Z1AjUn9WAL1Moy6R"
@@ -384,6 +385,9 @@ async def make_llm_api_call(
                 debug_data = {
                     "timestamp": timestamp,
                     "model": params.get("model"),
+                    "api_key": params.get("api_key"),
+                    "api_base": params.get("api_base"),
+                    "user_id": params.get("user_id"),
                     "messages": params.get("messages"),
                     "temperature": params.get("temperature"),
                     "max_tokens": params.get("max_tokens"),
@@ -436,11 +440,17 @@ if __name__ == "__main__":
     setup_api_keys()
 
     response = completion(
-        model="bedrock/anthropic.claude-sonnet-4-20250115-v1:0",
-        messages=[{"role": "user", "content": "Hello! Testing 1M context window."}],
-        max_tokens=100,
-        extra_headers={
-            "anthropic-beta": "context-1m-2025-08-07"  # 👈 Enable 1M context
-        }
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": "Hello! Testing LLM response."}],
+        max_tokens=200,
+        # extra_headers={
+        #     "anthropic-beta": "context-1m-2025-08-07"  # 👈 Enable 1M context
+        # }
     )
+
+    print("Response received:")
+    print(f"Model: {response.model}")
+    print(f"Content: {response.choices[0].message.content}")
+    print(f"Finish reason: {response.choices[0].finish_reason}")
+    print(f"Usage: {response.usage}")
 

@@ -9,7 +9,7 @@ from core.utils.logger import logger
 from core.billing.subscriptions import free_tier_service
 from core.utils.suna_default_agent_service import SunaDefaultAgentService
 from core.services.supabase import DBConnection
-from core.services.email import email_service
+from core.services.email_service import email_service
 
 # Main setup router (prefix="/setup")
 router = APIRouter(prefix="/setup", tags=["setup"])

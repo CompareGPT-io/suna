@@ -5,7 +5,7 @@ from core.utils.config import config
 from .novu_service import novu_service
 from .presence_service import presence_service
 from .models import UserNotificationSettings
-from core.services.email import email_service
+from core.services.email_service import email_service
 
 KORTIX_HELLO_EMAIL = 'hello@kortix.com'
 

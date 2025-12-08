@@ -1206,8 +1206,11 @@ async def stream_agent_run(
             message_queue = asyncio.Queue()
 
             async def listen_messages():
+                nonlocal pubsub
                 listener = pubsub.listen()
                 task = asyncio.create_task(listener.__anext__())
+                reconnection_attempts = 0
+                max_reconnection_attempts = 3
 
                 while not terminate_stream:
                     done, _ = await asyncio.wait([task], return_when=asyncio.FIRST_COMPLETED)
@@ -1230,32 +1233,43 @@ async def stream_agent_run(
                         except StopAsyncIteration:
                             logger.warning(f"Listener stopped for {agent_run_id}.")
                             await message_queue.put({"type": "error", "data": "Listener stopped unexpectedly"})
-                        #     return
-                        # except redis.exceptions.ConnectionError as e:
-                        #     logger.warning(f"Redis connection lost for {agent_run_id}, attempting to reconnect: {e}")
-                        #     # Try to reconnect and resubscribe
-                        #     try:
-                        #         # Small delay to avoid rapid reconnection attempts
-                        #         await asyncio.sleep(1.0)
-
-                        #         # Close the old pubsub connection
-                        #         if 'pubsub' in locals() and pubsub:
-                        #             await pubsub.close()
-
-                        #         # Create new pubsub connection
-                        #         pubsub = await create_pubsub()
-                        #         await pubsub.subscribe(response_channel, control_channel)
-                        #         logger.info(f"Reconnected and resubscribed to channels for {agent_run_id}")
-
-                        #         # Reset the listener with the new connection
-                        #         listener = pubsub.listen()
-                        #         task = asyncio.create_task(listener.__anext__())
-                        #         continue  # Continue the loop with the new connection
-
-                        #     except Exception as reconnect_error:
-                        #         logger.error(f"Failed to reconnect Redis for {agent_run_id}: {reconnect_error}")
-                        #         await message_queue.put({"type": "error", "data": "Redis reconnection failed"})
                             return
+                        except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError, ConnectionError) as e:
+                            reconnection_attempts += 1
+                            if reconnection_attempts > max_reconnection_attempts:
+                                logger.error(f"Max reconnection attempts ({max_reconnection_attempts}) exceeded for {agent_run_id}: {e}")
+                                await message_queue.put({"type": "error", "data": "Redis connection failed permanently"})
+                                return
+
+                            logger.warning(f"Redis connection lost for {agent_run_id} (attempt {reconnection_attempts}/{max_reconnection_attempts}), attempting to reconnect: {e}")
+                            # Try to reconnect and resubscribe
+                            try:
+                                # Exponential backoff delay to avoid rapid reconnection attempts
+                                delay = min(1.0 * (2 ** (reconnection_attempts - 1)), 30.0)
+                                await asyncio.sleep(delay)
+
+                                # Close the old pubsub connection
+                                if pubsub:
+                                    try:
+                                        await pubsub.close()
+                                    except Exception:
+                                        pass  # Ignore errors when closing
+
+                                # Create new pubsub connection
+                                pubsub = await create_pubsub()
+                                await pubsub.subscribe(response_channel, control_channel)
+                                logger.info(f"Successfully reconnected and resubscribed to channels for {agent_run_id} (attempt {reconnection_attempts})")
+
+                                # Reset the listener with the new connection
+                                listener = pubsub.listen()
+                                task = asyncio.create_task(listener.__anext__())
+                                reconnection_attempts = 0  # Reset counter on successful reconnection
+                                continue  # Continue the loop with the new connection
+
+                            except Exception as reconnect_error:
+                                logger.error(f"Failed to reconnect Redis for {agent_run_id} (attempt {reconnection_attempts}): {reconnect_error}")
+                                # Don't return here - let the loop continue and try again
+                                continue
                         except Exception as e:
                             logger.error(f"Error in listener for {agent_run_id}: {str(e)}")
                             await message_queue.put({"type": "error", "data": "Listener failed"})

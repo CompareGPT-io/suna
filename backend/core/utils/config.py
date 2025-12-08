@@ -336,7 +336,7 @@ class Configuration:
     
     # Redis configuration
     REDIS_HOST: Optional[str] = "localhost"
-    REDIS_PORT: Optional[int] = 6379
+    REDIS_PORT: Optional[int] = 6380
     REDIS_PASSWORD: Optional[str] = None
     REDIS_USERNAME: Optional[str] = None  # Required for Redis Cloud
     REDIS_MAX_CONNECTIONS: Optional[int] = 10  # Max connections per process (default 10)

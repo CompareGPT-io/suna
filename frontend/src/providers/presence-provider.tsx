@@ -3,6 +3,7 @@
 import { backendApi } from '@/lib/api-client';
 import { useAuth } from '@/components/AuthProvider';
 import { createClient } from '@/lib/supabase/client';
+import { generateUUID } from '@/lib/utils';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -34,7 +35,7 @@ const HEARTBEAT_INTERVAL = 60000;
 const DISABLE_PRESENCE = process.env.NEXT_PUBLIC_DISABLE_PRESENCE === 'true';
 
 function generateSessionId(): string {
-  return crypto.randomUUID();
+  return generateUUID();
 }
 
 export function PresenceProvider({ children }: { children: ReactNode }) {

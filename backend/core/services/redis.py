@@ -25,7 +25,7 @@ def get_redis_config():
     load_dotenv()
     
     redis_host = os.getenv("REDIS_HOST", "redis")
-    redis_port = int(os.getenv("REDIS_PORT", 6379))
+    redis_port = int(os.getenv("REDIS_PORT", 6380))
     redis_password = os.getenv("REDIS_PASSWORD", "")
     redis_username = os.getenv("REDIS_USERNAME", None)
     
