@@ -440,7 +440,7 @@ if __name__ == "__main__":
     setup_api_keys()
 
     response = completion(
-        model="gpt-4o-mini",
+        model="grok-4",
         messages=[{"role": "user", "content": "Hello! Testing LLM response."}],
         max_tokens=200,
         # extra_headers={

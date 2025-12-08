@@ -410,6 +410,7 @@ class ModelRegistry:
         """Get the actual model ID to pass to LiteLLM.
         
         Resolves kortix/basic and kortix/power to actual provider model IDs.
+        For OPENAI_COMPATIBLE models, returns provider-prefixed ID.
         """
         # Map kortix model IDs to actual LiteLLM model IDs
         if model_id in ("kortix/basic", "kortix/power"):
@@ -421,6 +422,9 @@ class ModelRegistry:
             # Check if this model's ID needs resolution
             if model.id in ("kortix/basic", "kortix/power"):
                 return _BASIC_MODEL_ID
+            # For OPENAI_COMPATIBLE models, return full ID with provider prefix
+            if model.provider.value == "openai-compatible":
+                return model.full_id
             return model.id
         
         # Return as-is if not found (let LiteLLM handle it)
