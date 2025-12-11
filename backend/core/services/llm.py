@@ -132,6 +132,15 @@ def setup_provider_router(openai_compatible_api_key: str = None, openai_compatib
             "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/tyj1ks3nj9qf": [
                 "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/heol2zyy5v48",
             ]
+        },
+        # GPT-5 fallback to models that support more tools (like Bedrock models)
+        # This handles cases where GPT-5 hits OpenAI's 128-tool limit
+        {
+            "gpt-5": [
+                "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/few7z4l830xh",  # Sonnet 4.5
+                "bedrock/converse/arn:aws:bedrock:us-west-2:935064898258:application-inference-profile/tyj1ks3nj9qf",  # Sonnet 4
+                "grok-4",  # Grok 4 supports more tools
+            ]
         }
     ]
     
@@ -203,7 +212,19 @@ def _add_tools_config(params: Dict[str, Any], tools: Optional[List[Dict[str, Any
     """Add tools configuration to parameters."""
     if tools is None:
         return
-    
+
+    # CRITICAL: OpenAI API limits tools array to maximum 128 items
+    # Check if we're using an OpenAI model and limit tools accordingly
+    model_name = params.get('model', '').lower()
+    is_openai_model = any(provider in model_name for provider in ['gpt-', 'openai', 'chatgpt'])
+
+    if is_openai_model and len(tools) > 128:
+        logger.warning(f"⚠️ OpenAI model {model_name} detected with {len(tools)} tools - limiting to 128 (OpenAI API limit)")
+        # Keep only the first 128 tools to stay within OpenAI's limits
+        limited_tools = tools[:128]
+        logger.info(f"🔧 Limited tools from {len(tools)} to {len(limited_tools)} for OpenAI compatibility")
+        tools = limited_tools
+
     params.update({
         "tools": tools,
         "tool_choice": tool_choice
