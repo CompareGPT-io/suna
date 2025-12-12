@@ -416,7 +416,7 @@ class ThreadManager:
                         .maybe_single()\
                         .execute()
                     
-                    if last_usage_result.data:
+                    if last_usage_result and last_usage_result.data:
                         llm_end_content = last_usage_result.data.get('content', {})
                         if isinstance(llm_end_content, str):
                             llm_end_content = json.loads(llm_end_content)

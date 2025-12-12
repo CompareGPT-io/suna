@@ -52,7 +52,10 @@ class PresenceService:
         try:
             existing_dt = datetime.fromisoformat(existing_timestamp.replace('Z', '+00:00'))
             client_dt = datetime.fromisoformat(client_timestamp.replace('Z', '+00:00'))
-            return client_dt < existing_dt
+
+            # Allow small tolerance (500ms) for network latency and clock skew
+            tolerance = timedelta(milliseconds=500)
+            return client_dt < (existing_dt - tolerance)
         except Exception as e:
             logger.error(f"Presence timestamp compare error: {str(e)}")
             return False
